@@ -10,15 +10,16 @@ import { signAuthToken, verifyAuthToken } from '../src/lib/jwt';
 import { generateQrMatrix, generateQrSvg } from '../src/lib/qr';
 import { generateCertificatePdf } from '../src/lib/pdf';
 import {
-  answerGeneralWebDevQuestion,
   chunkModuleText,
   extractKeywords,
   extractTextFromDocxBuffer,
   extractTextFromUploadedFile,
-  matchWebsiteFaq
+  matchWebsiteFaq,
+  trySolveMathQuery
 } from '../src/lib/rag';
 import { computeLocalEmbedding, cosineSimilarity } from '../src/lib/embeddings';
-import { evaluateAttendanceStatus } from '../src/modules/attendance/attendance.routes';
+import { buildJitsiMeetingInfo, evaluateAttendanceStatus } from '../src/modules/attendance/attendance.routes';
+import { ensureStudentCannotRename } from '../src/modules/users/users.routes';
 import { requirePermission, requireRoles } from '../src/middleware/rbac.middleware';
 
 test('Strict role email validation enforces exact domain per role', () => {
@@ -35,6 +36,18 @@ test('Strict role email validation enforces exact domain per role', () => {
 
   const errMsg = getRoleEmailError('hacker@gmail.com', 'ADMIN');
   assert.ok(errMsg && errMsg.includes('@admin.dev'));
+});
+
+test('Student profile registered name modification is rejected on backend while permitted for Trainers/Admins', () => {
+  assert.throws(
+    () => ensureStudentCannotRename('STUDENT', 'Attempted New Name'),
+    (err: Error & { statusCode?: number; code?: string }) =>
+      err.statusCode === 403 && err.code === 'STUDENT_NAME_LOCKED'
+  );
+  // Omitting fullName for STUDENT succeeds
+  assert.doesNotThrow(() => ensureStudentCannotRename('STUDENT', undefined));
+  // Non-student roles allowed
+  assert.doesNotThrow(() => ensureStudentCannotRename('TRAINER', 'Trainer Updated Name'));
 });
 
 test('Password hashing and verification with bcryptjs', async () => {
@@ -90,18 +103,19 @@ test('Certificate PDF generator creates valid PDF with student, course, ID and e
   fs.unlinkSync(tmpPdf);
 });
 
-test('Server-time QR Attendance 15-minute Present/Late/Closed classification', () => {
+test('Server-time QR Attendance 15-minute Present/Late/Closed classification & Jitsi room generation', () => {
   const start = new Date('2026-12-15T09:00:00.000Z');
   const end = new Date('2026-12-15T11:00:00.000Z');
 
-  // Before start -> PRESENT
   assert.equal(evaluateAttendanceStatus(new Date('2026-12-15T08:55:00.000Z'), start, end, 15), 'PRESENT');
-  // Exactly 15m00s after start -> PRESENT
   assert.equal(evaluateAttendanceStatus(new Date('2026-12-15T09:15:00.000Z'), start, end, 15), 'PRESENT');
-  // 15m01s after start -> LATE
   assert.equal(evaluateAttendanceStatus(new Date('2026-12-15T09:15:01.000Z'), start, end, 15), 'LATE');
-  // After session end -> CLOSED
   assert.equal(evaluateAttendanceStatus(new Date('2026-12-15T11:00:01.000Z'), start, end, 15), 'CLOSED');
+
+  const r1 = buildJitsiMeetingInfo('FSW-101');
+  const r2 = buildJitsiMeetingInfo('FSW-101');
+  assert.ok(r1.meetingUrl.includes('SmartLMS-FSW101-'));
+  assert.notEqual(r1.roomId, r2.roomId);
 });
 
 test('Vector embeddings and cosine similarity rank relevant topics higher', () => {
@@ -115,7 +129,7 @@ test('Vector embeddings and cosine similarity rank relevant topics higher', () =
   assert.ok(relSim > unrelSim, `Expected relevant similarity (${relSim}) > unrelated (${unrelSim})`);
 });
 
-test('DOCX XML extraction, RAG chunking, Website FAQ & General Web Dev Agent', () => {
+test('DOCX XML extraction, RAG chunking, Website FAQ & General Math Tutor', () => {
   const xml = '<w:document><w:body><w:p><w:r><w:t>Hello SmartLMS DOCX Module Content</w:t></w:r></w:p></w:body></w:document>';
   const compressed = zlib.deflateRawSync(Buffer.from(xml, 'utf8'));
   const fileName = Buffer.from('word/document.xml', 'utf8');
@@ -139,8 +153,11 @@ test('DOCX XML extraction, RAG chunking, Website FAQ & General Web Dev Agent', (
   const attFaq = matchWebsiteFaq('How can I check my attendance?', 'EN');
   assert.ok(attFaq && attFaq.includes('15 minutes'));
 
-  const reactReply = answerGeneralWebDevQuestion('What is React?', 'EN');
-  assert.ok(reactReply && reactReply.includes('General Web Development Knowledge') && reactReply.includes('useState'));
+  const liveFaq = matchWebsiteFaq('How do I join a live class?', 'EN');
+  assert.ok(liveFaq && liveFaq.includes('Jitsi'));
+
+  const mathRes = trySolveMathQuery('(25 * 4 + 20) / 6');
+  assert.ok(mathRes && mathRes.includes('20'));
 });
 
 test('RBAC middleware enforces role and granular Admin permissions server-side', () => {

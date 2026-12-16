@@ -22,15 +22,21 @@ export const openApiSpec = {
     '/skills/trainers/match': { get: { summary: 'Skill-Matched Trainer Recommendations', responses: { '200': { description: 'OK' } } } },
     '/courses': { get: { summary: 'List Role-Scoped Courses', responses: { '200': { description: 'OK' } } } },
     '/courses/{id}/assign-trainer': { post: { summary: 'Admin Assign Trainer to Course', responses: { '201': { description: 'Assigned' } } } },
+    '/users/me/profile': { patch: { summary: 'Update own permitted profile details (Students locked from modifying registered fullName)', responses: { '200': { description: 'Updated' }, '403': { description: 'Student name locked' } } } },
+    '/users/students/{studentId}/name': { patch: { summary: 'Admin-only audit-logged student registered name correction', responses: { '200': { description: 'Corrected' } } } },
     '/attendance/sessions': {
-      get: { summary: 'List Training Sessions (auto-closes expired sessions)', responses: { '200': { description: 'OK' } } },
-      post: { summary: 'Admin Create Training Session with Unique QR Token', responses: { '201': { description: 'Created' } } }
+      get: { summary: 'List Training / Live Online Class Sessions (enrolled-only for students)', responses: { '200': { description: 'OK' } } },
+      post: { summary: 'Assigned Trainer or Admin Create Live Class Session with Jitsi Meet Room & QR Token', responses: { '201': { description: 'Created' } } }
     },
+    '/attendance/sessions/{id}': { patch: { summary: 'Trainer/Admin Edit, Reschedule, or Attach Recording URL to Live Session', responses: { '200': { description: 'Updated' } } } },
+    '/attendance/sessions/{id}/start': { post: { summary: 'Start Live Online Class Session and Notify Enrolled Students', responses: { '200': { description: 'Started' } } } },
+    '/attendance/sessions/{id}/cancel': { post: { summary: 'Cancel Scheduled Live Session and Notify Enrolled Students', responses: { '200': { description: 'Cancelled' } } } },
+    '/attendance/sessions/{id}/join': { post: { summary: 'Student Authorized Join Class (returns Jitsi Meeting URL & checks live attendance)', responses: { '200': { description: 'Meeting authorized' } } } },
     '/attendance/scan': { post: { summary: 'Student Scan Session QR (Server Clock Present/Late Rule)', responses: { '201': { description: 'Recorded' } } } },
     '/attendance/my': { get: { summary: 'Student Attendance Dashboard & History', responses: { '200': { description: 'OK' } } } },
     '/attendance/sessions/{id}/close': { post: { summary: 'Close Session & Auto-Mark Absent', responses: { '200': { description: 'Closed' } } } },
     '/attendance/sessions/{id}/export': { get: { summary: 'Export Attendance Report (CSV or PDF)', responses: { '200': { description: 'File stream' } } } },
-    '/ai/chat': { post: { summary: 'Hybrid AI Learning Agent (General Web Dev + Module Vector RAG + Website Help)', responses: { '200': { description: 'AI Reply' } } } },
+    '/ai/chat': { post: { summary: 'General-Purpose AI Tutor (Multi-Domain + External Search Citations + Module Vector RAG + Website Guide)', responses: { '200': { description: 'AI Reply' } } } },
     '/certificates/request': { post: { summary: 'Student Request Certificate Verification', responses: { '201': { description: 'Pending Admin Verification' } } } },
     '/certificates/requests/{id}/review': { post: { summary: 'Admin Approve (Generate PDF+QR) or Reject Certificate Request', responses: { '200': { description: 'Reviewed' } } } },
     '/verify/{code}': { get: { summary: 'Public Certificate & QR Verification Registry', responses: { '200': { description: 'Verification Result' } } } }

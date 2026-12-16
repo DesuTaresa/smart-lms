@@ -299,6 +299,13 @@ coursesRouter.get('/:id/modules', async (req: Request, res: Response, next: Next
       if (!enrollment) {
         return next(new AppError('Please enroll in this course first to view modules.', 403, 'NOT_ENROLLED'));
       }
+    } else if (role === 'TRAINER') {
+      const assigned = await prisma.trainerAssignment.findFirst({
+        where: { courseId, trainerId: req.user!.trainerProfileId, status: 'ACTIVE' }
+      });
+      if (!assigned) {
+        return next(new AppError('You are not assigned to this course.', 403, 'NOT_ASSIGNED'));
+      }
     }
 
     const modules = await prisma.learningModule.findMany({
@@ -382,6 +389,24 @@ coursesRouter.post(
       });
       await indexModuleChunkEmbeddings(insertedChunks);
 
+      if (created.isPublished) {
+        const enrolled = await prisma.studentEnrollment.findMany({
+          where: { courseId: course.id },
+          include: { student: { select: { userId: true } } }
+        });
+        if (enrolled.length > 0) {
+          await prisma.notification.createMany({
+            data: enrolled.map((e) => ({
+              userId: e.student.userId,
+              title: 'New Learning Material Published',
+              message: `New module "${created.title}" has been added to ${course.title} (${course.code}).`,
+              type: 'NEW_MATERIAL',
+              metadata: { courseId: course.id, moduleId: created.id }
+            }))
+          });
+        }
+      }
+
       await recordAuditLog({
         actorId: req.user!.id,
         action: 'MODULE_CREATED',
@@ -410,6 +435,14 @@ coursesRouter.post(
 
       if (req.user!.role === 'ADMIN' && !req.user!.permissions.includes('UPLOAD_MODULES')) {
         return next(new AppError('Missing UPLOAD_MODULES permission.', 403, 'FORBIDDEN_PERMISSION'));
+      }
+      if (req.user!.role === 'TRAINER') {
+        const assigned = await prisma.trainerAssignment.findFirst({
+          where: { courseId: mod.courseId, trainerId: req.user!.trainerProfileId, status: 'ACTIVE' }
+        });
+        if (!assigned) {
+          return next(new AppError('You are not assigned to this course.', 403, 'NOT_ASSIGNED'));
+        }
       }
 
       const ext = path.extname(req.body.fileName).toLowerCase();

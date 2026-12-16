@@ -1,16 +1,15 @@
 import { PrismaClient, RoleType, LanguageCode } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import crypto from 'crypto';
 
 const prisma = new PrismaClient();
 
 const PERMISSIONS = [
-  { code: 'MANAGE_STUDENTS', name: 'Manage Students', description: 'View, activate/deactivate, and edit student accounts', category: 'USERS' },
+  { code: 'MANAGE_STUDENTS', name: 'Manage Students', description: 'View, activate/deactivate, and correct student accounts', category: 'USERS' },
   { code: 'MANAGE_TRAINERS', name: 'Manage Trainers', description: 'Approve, activate/deactivate, and review trainer accounts', category: 'USERS' },
   { code: 'ASSIGN_TRAINERS', name: 'Assign Trainers', description: 'Assign trainers to courses and students based on skills', category: 'TRAINING' },
   { code: 'MANAGE_COURSES', name: 'Manage Courses', description: 'Create, update, and publish courses and skill requirements', category: 'TRAINING' },
   { code: 'UPLOAD_MODULES', name: 'Upload Modules', description: 'Upload and manage learning modules and files', category: 'TRAINING' },
-  { code: 'MANAGE_ATTENDANCE', name: 'Manage QR Attendance', description: 'Create training sessions, display QR codes, monitor and export attendance', category: 'TRAINING' },
+  { code: 'MANAGE_ATTENDANCE', name: 'Manage QR Attendance & Live Classes', description: 'Create/manage sessions, display QR codes, monitor and export attendance', category: 'TRAINING' },
   { code: 'REVIEW_CERTIFICATES', name: 'Review Certificates', description: 'Approve or reject student certificate verification requests', category: 'CERTIFICATES' },
   { code: 'GENERATE_QR', name: 'Manage QR Codes', description: 'Generate and regenerate student verification QR codes', category: 'CERTIFICATES' },
   { code: 'SEND_NOTIFICATIONS', name: 'Send Notifications', description: 'Send announcements and alerts to users', category: 'COMMUNICATIONS' },
@@ -57,7 +56,7 @@ function extractKeywords(text: string): string {
 }
 
 async function main() {
-  console.log('Seeding SmartLMS database...');
+  console.log('Seeding SmartLMS core roles, permissions, skills, courses, and administrative accounts...');
 
   const roles: Record<RoleType, string> = {
     STUDENT: '',
@@ -90,7 +89,6 @@ async function main() {
     permissionMap[perm.code] = saved.id;
   }
 
-  // Grant all permissions to SUPER_ADMIN role and default operational permissions to ADMIN role
   for (const permCode of Object.keys(permissionMap)) {
     await prisma.rolePermission.upsert({
       where: { roleId_permissionId: { roleId: roles.SUPER_ADMIN, permissionId: permissionMap[permCode] } },
@@ -106,7 +104,6 @@ async function main() {
     }
   }
 
-  // Skill categories & technical skills
   const skillByName: Record<string, string> = {};
   for (const cat of SKILL_CATEGORIES) {
     const savedCat = await prisma.skillCategory.upsert({
@@ -125,9 +122,9 @@ async function main() {
     }
   }
 
-  const defaultPassHash = await bcrypt.hash('SmartLMS@2026', 12);
+  const defaultPassHash = await bcrypt.hash(process.env.SEED_ADMIN_PASSWORD || 'SmartLMS@2026', 12);
 
-  // 1. Super Admin
+  // Preserve ONLY Super Admin and Admin seed accounts (students & trainers register via the UI)
   const superAdminUser = await prisma.user.upsert({
     where: { email: 'johnabraham@superadmin.dev' },
     update: {},
@@ -142,7 +139,6 @@ async function main() {
     }
   });
 
-  // 2. Admin (created by Super Admin, granted operational permissions)
   const adminUser = await prisma.user.upsert({
     where: { email: 'michaeltesfaye@admin.dev' },
     update: {},
@@ -159,8 +155,7 @@ async function main() {
         }
       },
       languagePreference: { create: { language: LanguageCode.EN } }
-    },
-    include: { adminProfile: true }
+    }
   });
 
   const adminProfile = await prisma.adminProfile.findUnique({ where: { userId: adminUser.id } });
@@ -175,139 +170,7 @@ async function main() {
     }
   }
 
-  // 3. Trainers
-  const trainer1 = await prisma.user.upsert({
-    where: { email: 'dawitbekele@trainer.dev' },
-    update: {},
-    create: {
-      email: 'dawitbekele@trainer.dev',
-      passwordHash: defaultPassHash,
-      fullName: 'Dawit Bekele',
-      phone: '+251911000003',
-      roleId: roles.TRAINER,
-      trainerProfile: {
-        create: {
-          experienceYears: 6,
-          specialization: 'Full-Stack Web Engineering (React, Next.js, Node.js, PostgreSQL)',
-          bio: 'Senior software engineer and technical mentor specializing in TypeScript web architectures, REST APIs, and PostgreSQL optimization.',
-          isAvailable: true,
-          maxWorkload: 8,
-          profileApproved: true
-        }
-      },
-      languagePreference: { create: { language: LanguageCode.EN } }
-    },
-    include: { trainerProfile: true }
-  });
-
-  const trainer1Profile = await prisma.trainerProfile.findUnique({ where: { userId: trainer1.id } });
-  if (trainer1Profile) {
-    for (const skillName of ['HTML', 'CSS', 'JavaScript', 'TypeScript', 'React.js', 'Next.js', 'Node.js', 'Express.js', 'REST API Development', 'PostgreSQL', 'Git and GitHub', 'Docker']) {
-      if (!skillByName[skillName]) continue;
-      await prisma.trainerSkill.upsert({
-        where: { trainerId_skillId: { trainerId: trainer1Profile.id, skillId: skillByName[skillName] } },
-        update: {},
-        create: { trainerId: trainer1Profile.id, skillId: skillByName[skillName], proficiencyLevel: 'EXPERT', yearsUsed: 5 }
-      });
-    }
-  }
-
-  const trainer2 = await prisma.user.upsert({
-    where: { email: 'saratadesse@trainer.dev' },
-    update: {},
-    create: {
-      email: 'saratadesse@trainer.dev',
-      passwordHash: defaultPassHash,
-      fullName: 'Sara Tadesse',
-      phone: '+251911000004',
-      roleId: roles.TRAINER,
-      trainerProfile: {
-        create: {
-          experienceYears: 5,
-          specialization: 'Python Backend, AI Systems & Cloud Security',
-          bio: 'Backend and cybersecurity instructor focused on Python, Django, REST APIs, Docker, and secure deployment pipelines.',
-          isAvailable: true,
-          maxWorkload: 6,
-          profileApproved: true
-        }
-      },
-      languagePreference: { create: { language: LanguageCode.EN } }
-    },
-    include: { trainerProfile: true }
-  });
-
-  const trainer2Profile = await prisma.trainerProfile.findUnique({ where: { userId: trainer2.id } });
-  if (trainer2Profile) {
-    for (const skillName of ['Python', 'Django', 'Flask', 'PostgreSQL', 'MongoDB', 'Cybersecurity', 'Docker', 'Cloud Computing', 'Software Testing']) {
-      if (!skillByName[skillName]) continue;
-      await prisma.trainerSkill.upsert({
-        where: { trainerId_skillId: { trainerId: trainer2Profile.id, skillId: skillByName[skillName] } },
-        update: {},
-        create: { trainerId: trainer2Profile.id, skillId: skillByName[skillName], proficiencyLevel: 'ADVANCED', yearsUsed: 4 }
-      });
-    }
-  }
-
-  // 4. Students
-  const student1 = await prisma.user.upsert({
-    where: { email: 'abebegeta@student.dev' },
-    update: {},
-    create: {
-      email: 'abebegeta@student.dev',
-      passwordHash: defaultPassHash,
-      fullName: 'Abebe Geta',
-      phone: '+251911000005',
-      roleId: roles.STUDENT,
-      studentProfile: {
-        create: {
-          studentCode: 'STU-2026-001',
-          cohortName: 'Cohort 2026-A',
-          bio: 'Aspiring full-stack software engineer.'
-        }
-      },
-      languagePreference: { create: { language: LanguageCode.EN } }
-    }
-  });
-
-  const student2 = await prisma.user.upsert({
-    where: { email: 'chaltutolossa@student.dev' },
-    update: {},
-    create: {
-      email: 'chaltutolossa@student.dev',
-      passwordHash: defaultPassHash,
-      fullName: 'Chaltu Tolossa',
-      phone: '+251911000006',
-      roleId: roles.STUDENT,
-      studentProfile: {
-        create: {
-          studentCode: 'STU-2026-002',
-          cohortName: 'Cohort 2026-A',
-          bio: 'Learning cloud-native backend development and AI.'
-        }
-      },
-      languagePreference: { create: { language: LanguageCode.OM } }
-    }
-  });
-
-  const student1Profile = await prisma.studentProfile.findUnique({ where: { userId: student1.id } });
-  const student2Profile = await prisma.studentProfile.findUnique({ where: { userId: student2.id } });
-
-  if (student1Profile) {
-    const token = 'STU-QR-' + crypto.createHash('sha256').update(student1Profile.id).digest('hex').slice(0, 16).toUpperCase();
-    await prisma.qrCodeRecord.upsert({
-      where: { token },
-      update: {},
-      create: {
-        token,
-        type: 'STUDENT_IDENTITY',
-        studentId: student1Profile.id,
-        payloadUrl: `http://localhost:3000/verify/${token}`,
-        generatedById: adminUser.id
-      }
-    });
-  }
-
-  // 5. Courses & Modules (with pre-indexed RAG chunks)
+  // Courses & starter modules (no fake student or trainer users seeded)
   const course1 = await prisma.course.upsert({
     where: { code: 'FSW-101' },
     update: {},
@@ -378,7 +241,7 @@ async function main() {
         contentMarkdown: [
           '# Node.js, Express REST APIs & JWT RBAC Security',
           'Every API route modifying state must authenticate the JWT token and verify the user role and granular permissions on the backend.',
-          'Never trust frontend role checks alone. Enforce email format validation with Zod on POST /api/auth/register and enforce privilege separation.',
+          'Never trust frontend role checks alone. Enforce email format validation with Zod on registration and enforce privilege separation.',
           'Passwords must always be hashed using bcrypt or Argon2id with sufficient work factor, and password reset tokens must be stored hashed and single-use.'
         ].join('\n\n')
       },
@@ -404,7 +267,7 @@ async function main() {
           contentMarkdown: m.contentMarkdown,
           orderIndex: m.orderIndex,
           estimatedMins: m.estimatedMins,
-          uploadedById: trainer1.id
+          uploadedById: adminUser.id
         }
       });
 
@@ -423,42 +286,6 @@ async function main() {
     }
   }
 
-  // Assign Trainer 1 to Course 1
-  if (trainer1Profile) {
-    const existingAssign = await prisma.trainerAssignment.findFirst({
-      where: { courseId: course1.id, trainerId: trainer1Profile.id, studentId: null }
-    });
-    if (!existingAssign) {
-      await prisma.trainerAssignment.create({
-        data: {
-          courseId: course1.id,
-          trainerId: trainer1Profile.id,
-          assignedById: adminUser.id,
-          matchScorePct: 100,
-          status: 'ACTIVE',
-          notes: '10/10 course required skills matched'
-        }
-      });
-    }
-  }
-
-  // Enroll Student 1 & Student 2 in Course 1
-  if (student1Profile) {
-    await prisma.studentEnrollment.upsert({
-      where: { studentId_courseId: { studentId: student1Profile.id, courseId: course1.id } },
-      update: {},
-      create: { studentId: student1Profile.id, courseId: course1.id, status: 'ACTIVE', overallProgressPct: 0 }
-    });
-  }
-  if (student2Profile) {
-    await prisma.studentEnrollment.upsert({
-      where: { studentId_courseId: { studentId: student2Profile.id, courseId: course1.id } },
-      update: {},
-      create: { studentId: student2Profile.id, courseId: course1.id, status: 'ACTIVE', overallProgressPct: 0 }
-    });
-  }
-
-  // Certificate Template
   await prisma.certificateTemplate.upsert({
     where: { name: 'Official SmartLMS Certificate' },
     update: {},
@@ -474,7 +301,6 @@ async function main() {
     }
   });
 
-  // System settings
   await prisma.systemSetting.upsert({
     where: { key: 'platform_config' },
     update: {},
@@ -485,47 +311,16 @@ async function main() {
         defaultLanguage: 'EN',
         supportedLanguages: ['EN', 'OM', 'AM'],
         requireAdminCertificateApproval: true,
-        aiRagEnabled: true
+        aiRagEnabled: true,
+        externalSearchEnabled: true,
+        liveMeetingProvider: 'JITSI'
       },
       description: 'Core SmartLMS platform behavior and localization configuration'
     }
   });
 
-  // Sample Training Session with QR token for testing camera attendance
-  if (trainer1Profile) {
-    const existingSession = await prisma.trainingSession.findFirst({ where: { courseId: course1.id } });
-    if (!existingSession) {
-      const now = new Date();
-      const startTime = new Date(now.getTime() - 2 * 60 * 1000); // started 2 mins ago -> Present window active!
-      const endTime = new Date(now.getTime() + 4 * 60 * 60 * 1000); // open 4 hours
-      const session = await prisma.trainingSession.create({
-        data: {
-          courseId: course1.id,
-          trainerId: trainer1Profile.id,
-          createdById: adminUser.id,
-          title: 'Live Full-Stack React & TypeScript Workshop',
-          description: 'Interactive session with QR attendance tracking (15-minute Present grace period).',
-          sessionDate: now,
-          startTime,
-          endTime,
-          gracePeriodMins: 15,
-          status: 'ACTIVE'
-        }
-      });
-      const qrToken = 'SES-QR-' + crypto.randomBytes(8).toString('hex').toUpperCase();
-      await prisma.sessionQrToken.create({
-        data: {
-          sessionId: session.id,
-          token: qrToken,
-          payload: qrToken,
-          isActive: true,
-          expiresAt: endTime
-        }
-      });
-    }
-  }
-
-  console.log('Seed complete! See DEV_CREDENTIALS.md for local development test accounts.');
+  console.log('Seed complete! Only Super Admin and Admin accounts were seeded.');
+  console.log('Students and Trainers should register through their respective portals.');
 }
 
 main()

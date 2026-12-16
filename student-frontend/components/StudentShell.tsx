@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
   BookOpen,
+  Video,
   Bot,
   Award,
   QrCode,
@@ -44,6 +45,7 @@ export function StudentShell({ children }: { children: React.ReactNode }) {
   const navItems = [
     { href: '/dashboard', label: t.dashboard, icon: LayoutDashboard },
     { href: '/modules', label: t.modules, icon: BookOpen },
+    { href: '/live-classes', label: t.liveClasses, icon: Video },
     { href: '/attendance', label: t.attendance, icon: Camera },
     { href: '/assistant', label: t.assistant, icon: Bot },
     { href: '/certificates', label: t.certificates, icon: Award },

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { Edit3 } from 'lucide-react';
 import { ManagementShell } from '@/components/ManagementShell';
 import { apiRequest } from '@/lib/api';
 
@@ -24,6 +25,8 @@ export default function AdminUsersPage() {
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [trainers, setTrainers] = useState<TrainerRow[]>([]);
   const [search, setSearch] = useState('');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
 
   const loadAll = async () => {
     const [st, tr] = await Promise.all([
@@ -46,6 +49,26 @@ export default function AdminUsersPage() {
     await loadAll();
   };
 
+  const correctStudentName = async (student: StudentRow) => {
+    const nextName = window.prompt(`Correct registered full name for ${student.studentCode}:`, student.user.fullName);
+    if (!nextName || nextName.trim() === student.user.fullName) return;
+    const reason = window.prompt('Enter official audit reason for this name correction:');
+    if (!reason || reason.trim().length < 3) return;
+
+    setError('');
+    setMessage('');
+    try {
+      await apiRequest(`/users/students/${student.id}/name`, {
+        method: 'PATCH',
+        body: JSON.stringify({ fullName: nextName.trim(), reason: reason.trim() })
+      });
+      setMessage(`Updated registered name for ${student.studentCode} to "${nextName.trim()}".`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to correct student name');
+    }
+  };
+
   return (
     <ManagementShell allowedRoles={['ADMIN', 'SUPER_ADMIN']}>
       <div className="space-y-6">
@@ -65,6 +88,9 @@ export default function AdminUsersPage() {
           </div>
         </div>
 
+        {message && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">{message}</div>}
+        {error && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>}
+
         {/* Students */}
         <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
           <h3 className="font-bold text-sm text-slate-900">Registered Students ({students.length})</h3>
@@ -73,11 +99,11 @@ export default function AdminUsersPage() {
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500">
                   <th className="py-2 pr-3">Code</th>
-                  <th className="py-2 pr-3">Name</th>
+                  <th className="py-2 pr-3">Registered Name</th>
                   <th className="py-2 pr-3">Email</th>
                   <th className="py-2 pr-3">Progress</th>
                   <th className="py-2 pr-3">Status</th>
-                  <th className="py-2">Action</th>
+                  <th className="py-2">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -94,7 +120,13 @@ export default function AdminUsersPage() {
                         {s.user.isActive ? 'Active' : 'Disabled'}
                       </span>
                     </td>
-                    <td className="py-2.5">
+                    <td className="py-2.5 flex flex-wrap gap-1.5">
+                      <button
+                        onClick={() => correctStudentName(s)}
+                        className="px-2.5 py-1 rounded border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center gap-1"
+                      >
+                        <Edit3 className="h-3 w-3" /> Correct Name
+                      </button>
                       <button
                         onClick={() => toggleStatus(s.user.id, s.user.isActive)}
                         className="px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-50"

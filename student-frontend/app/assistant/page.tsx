@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Bot, Send, Plus, BookOpen, Trash2, Copy, Check, Loader2 } from 'lucide-react';
+import { Bot, Send, Plus, BookOpen, Trash2, Copy, Check, Loader2, Globe, ExternalLink } from 'lucide-react';
 import { StudentShell } from '@/components/StudentShell';
 import { useAuth } from '@/components/AuthProvider';
 import { apiRequest } from '@/lib/api';
@@ -12,11 +12,19 @@ interface Citation {
   snippet: string;
 }
 
+interface ExternalSource {
+  title: string;
+  url: string;
+  snippet: string;
+  provider: string;
+}
+
 interface ChatMessage {
   id: string;
   role: 'USER' | 'ASSISTANT';
   content: string;
   citations?: Citation[];
+  externalSources?: ExternalSource[];
   mode?: string;
 }
 
@@ -118,6 +126,7 @@ export default function StudentAssistantPage() {
         conversationId: string;
         assistantMessage: ChatMessage;
         citations: Citation[];
+        externalSources?: ExternalSource[];
         mode: string;
       }>('/ai/chat', {
         method: 'POST',
@@ -133,6 +142,7 @@ export default function StudentAssistantPage() {
         {
           ...res.assistantMessage,
           citations: res.citations,
+          externalSources: res.externalSources || [],
           mode: res.mode
         }
       ]);
@@ -152,17 +162,18 @@ export default function StudentAssistantPage() {
   };
 
   const quickPrompts = [
-    'What is React and how do hooks work?',
-    'Explain Module 1 TypeScript interfaces from my uploaded materials',
-    'How can I check my attendance and QR rules?',
-    'Give me a PostgreSQL JOIN example and quiz question'
+    'What is Newton’s second law in Physics and how is ROI calculated in Business?',
+    'Solve (25 * 4 + 20) / 6 step by step',
+    'Explain Module 1 TypeScript interfaces from my uploaded module',
+    'How do I join a live class and check my attendance?'
   ];
 
   const modeBadgeLabel = (mode?: string) => {
-    if (mode === 'MODULE_RAG') return 'Uploaded Module RAG';
-    if (mode === 'GENERAL_WEB_DEV') return 'General Web Dev Knowledge';
-    if (mode === 'WEBSITE_GUIDE') return 'Website Guide';
-    if (mode === 'GEMINI_HYBRID') return 'Gemini Hybrid Agent';
+    if (mode === 'LLM_HYBRID') return 'AI Tutor (General + Modules + Search)';
+    if (mode === 'HYBRID_COMBINED') return 'Combined: Uploaded Modules + External Sources';
+    if (mode === 'MODULE_RAG') return 'Uploaded Module Context';
+    if (mode === 'GENERAL_KNOWLEDGE') return 'General Knowledge & External Search';
+    if (mode === 'WEBSITE_GUIDE') return 'Platform Guide';
     return null;
   };
 
@@ -204,7 +215,9 @@ export default function StudentAssistantPage() {
               </div>
               <div>
                 <div className="font-bold text-sm text-slate-900">{t.assistant}</div>
-                <div className="text-[11px] text-slate-500">General Web Development Agent + Uploaded Material Vector RAG + Website Help</div>
+                <div className="text-[11px] text-slate-500">
+                  General Multi-Subject Tutor (Programming, Math, Science, Business) + External Search + Course Modules
+                </div>
               </div>
             </div>
             {(messages.length > 0 || activeConvId) && (
@@ -222,7 +235,7 @@ export default function StudentAssistantPage() {
             {messages.length === 0 && (
               <div className="space-y-4 py-6">
                 <p className="text-sm text-slate-600">
-                  Ask general coding questions (HTML, CSS, JS, TS, React, Node, Django, SQL), questions about your uploaded modules, or SmartLMS platform guidance:
+                  Ask anything — programming, math, science, business, general topics with external citations, uploaded course module explanations, or platform navigation help:
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {quickPrompts.map((q) => (
@@ -267,6 +280,27 @@ export default function StudentAssistantPage() {
                       ))}
                     </div>
                   )}
+                  {m.externalSources && m.externalSources.length > 0 && (
+                    <div className="mt-2.5 pt-2 border-t border-slate-200/70 space-y-1">
+                      <div className="text-[11px] font-semibold text-blue-700 flex items-center gap-1">
+                        <Globe className="h-3 w-3" /> External Reference Sources:
+                      </div>
+                      {m.externalSources.map((src, idx) => (
+                        <a
+                          key={idx}
+                          href={src.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-1 text-[11px] text-blue-700 hover:underline"
+                        >
+                          <ExternalLink className="h-3 w-3 shrink-0" />
+                          <span>
+                            {src.title} ({src.provider})
+                          </span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -274,7 +308,7 @@ export default function StudentAssistantPage() {
             {sending && (
               <div className="flex items-center gap-2 text-xs text-slate-500">
                 <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-                <span>Thinking and searching materials...</span>
+                <span>Thinking and checking sources...</span>
               </div>
             )}
           </div>

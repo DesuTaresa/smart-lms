@@ -66,6 +66,7 @@ enum SessionStatus {
   SCHEDULED
   ACTIVE
   CLOSED
+  CANCELLED
 }
 
 enum AttendanceStatus {
@@ -639,21 +640,28 @@ model DocumentEmbedding {
 }
 
 model TrainingSession {
-  id              String             @id @default(cuid())
-  courseId        String
-  moduleId        String?
-  trainerId       String
-  createdById     String?
-  title           String
-  description     String?
-  sessionDate     DateTime
-  startTime       DateTime
-  endTime         DateTime
-  gracePeriodMins Int                @default(15)
-  status          SessionStatus      @default(ACTIVE)
-  closedAt        DateTime?
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  id                 String             @id @default(cuid())
+  courseId           String
+  moduleId           String?
+  trainerId          String
+  createdById        String?
+  title              String
+  description        String?
+  learningObjectives String?
+  sessionDate        DateTime
+  startTime          DateTime
+  endTime            DateTime
+  durationMins       Int                @default(60)
+  gracePeriodMins    Int                @default(15)
+  meetingProvider    String             @default("JITSI")
+  meetingRoomId      String?
+  meetingUrl         String?
+  recordingUrl       String?
+  isPublished        Boolean            @default(true)
+  status             SessionStatus      @default(SCHEDULED)
+  closedAt           DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
 
   course          Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
   module          LearningModule?    @relation(fields: [moduleId], references: [id], onDelete: SetNull)

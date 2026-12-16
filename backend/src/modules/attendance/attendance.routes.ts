@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
+import { env } from '../../config/env';
 import { prisma } from '../../lib/prisma';
 import { AppError } from '../../lib/errors';
 import { generateQrSvg } from '../../lib/qr';
@@ -16,12 +17,30 @@ attendanceRouter.use(authenticate);
 const createSessionSchema = z.object({
   courseId: z.string().min(1),
   moduleId: z.string().optional(),
-  trainerId: z.string().min(1),
+  trainerId: z.string().optional(),
   title: z.string().trim().min(3).max(160),
   description: z.string().trim().max(1000).optional(),
+  learningObjectives: z.string().trim().max(1500).optional(),
   startTime: z.string().min(1),
-  endTime: z.string().min(1),
-  gracePeriodMins: z.coerce.number().int().min(1).max(60).default(15)
+  endTime: z.string().optional(),
+  durationMins: z.coerce.number().int().min(10).max(480).default(60),
+  gracePeriodMins: z.coerce.number().int().min(1).max(60).default(15),
+  meetingProvider: z.enum(['JITSI', 'CUSTOM']).default('JITSI'),
+  meetingUrl: z.string().trim().url().optional().or(z.literal('')),
+  isPublished: z.boolean().default(true),
+  startImmediately: z.boolean().default(false)
+});
+
+const updateSessionSchema = z.object({
+  title: z.string().trim().min(3).max(160).optional(),
+  description: z.string().trim().max(1000).optional(),
+  learningObjectives: z.string().trim().max(1500).optional(),
+  startTime: z.string().optional(),
+  endTime: z.string().optional(),
+  durationMins: z.coerce.number().int().min(10).max(480).optional(),
+  meetingUrl: z.string().trim().url().optional().or(z.literal('')),
+  recordingUrl: z.string().trim().url().optional().or(z.literal('')),
+  isPublished: z.boolean().optional()
 });
 
 const scanSchema = z.object({
@@ -34,6 +53,15 @@ const correctSchema = z.object({
   reason: z.string().trim().min(3, 'Audit reason is required').max(500)
 });
 
+export function buildJitsiMeetingInfo(courseCode: string): { roomId: string; meetingUrl: string } {
+  const safeCode = courseCode.replace(/[^a-zA-Z0-9]/g, '');
+  const roomId = `SmartLMS-${safeCode}-${crypto.randomBytes(6).toString('hex')}`;
+  return {
+    roomId,
+    meetingUrl: `${env.jitsiDomain}/${roomId}`
+  };
+}
+
 export function evaluateAttendanceStatus(
   scanTime: Date,
   sessionStartTime: Date,
@@ -45,6 +73,29 @@ export function evaluateAttendanceStatus(
   }
   const cutoff = new Date(sessionStartTime.getTime() + gracePeriodMins * 60_000);
   return scanTime.getTime() <= cutoff.getTime() ? 'PRESENT' : 'LATE';
+}
+
+async function notifyEnrolledStudents(
+  courseId: string,
+  title: string,
+  message: string,
+  type: string,
+  metadata: Record<string, unknown>
+): Promise<void> {
+  const enrolled = await prisma.studentEnrollment.findMany({
+    where: { courseId },
+    include: { student: { select: { userId: true } } }
+  });
+  if (enrolled.length === 0) return;
+  await prisma.notification.createMany({
+    data: enrolled.map((e) => ({
+      userId: e.student.userId,
+      title,
+      message,
+      type,
+      metadata: metadata as never
+    }))
+  });
 }
 
 async function autoCloseExpiredSessions(): Promise<void> {
@@ -101,28 +152,58 @@ export async function closeSessionAndMarkAbsent(sessionId: string): Promise<numb
   return missingStudentIds.length;
 }
 
-// Admin / Super Admin: Create a new training session + unique non-reusable QR token
+// Create Live Online Class / Training Session (Assigned Trainer OR Admin/SuperAdmin)
 attendanceRouter.post(
   '/sessions',
-  requireRoles('ADMIN', 'SUPER_ADMIN'),
-  requirePermission('MANAGE_ATTENDANCE'),
+  requireRoles('TRAINER', 'ADMIN', 'SUPER_ADMIN'),
   validateBody(createSessionSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const startTime = new Date(req.body.startTime);
-      const endTime = new Date(req.body.endTime);
-      if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime()) || endTime <= startTime) {
-        return next(new AppError('Session endTime must be a valid timestamp after startTime.', 400, 'INVALID_TIME_RANGE'));
+      const role = req.user!.role;
+      if (role === 'ADMIN' && !req.user!.permissions.includes('MANAGE_ATTENDANCE')) {
+        return next(new AppError('Missing MANAGE_ATTENDANCE permission.', 403, 'FORBIDDEN_PERMISSION'));
       }
 
-      const [course, trainer] = await Promise.all([
-        prisma.course.findUnique({ where: { id: req.body.courseId } }),
-        prisma.trainerProfile.findUnique({ where: { id: req.body.trainerId } })
-      ]);
+      const course = await prisma.course.findUnique({ where: { id: req.body.courseId } });
       if (!course) return next(new AppError('Course not found.', 404, 'NOT_FOUND'));
-      if (!trainer) return next(new AppError('Trainer not found.', 404, 'NOT_FOUND'));
+
+      let resolvedTrainerId = req.body.trainerId as string | undefined;
+      if (role === 'TRAINER') {
+        resolvedTrainerId = req.user!.trainerProfileId;
+        const assignment = await prisma.trainerAssignment.findFirst({
+          where: { courseId: course.id, trainerId: resolvedTrainerId, status: 'ACTIVE' }
+        });
+        if (!assignment) {
+          return next(
+            new AppError('You are only permitted to create live sessions for courses assigned to you.', 403, 'NOT_ASSIGNED')
+          );
+        }
+      } else {
+        if (!resolvedTrainerId) {
+          return next(new AppError('Please select an assigned trainer for this session.', 400, 'TRAINER_REQUIRED'));
+        }
+      }
+
+      const trainer = await prisma.trainerProfile.findUnique({ where: { id: resolvedTrainerId } });
+      if (!trainer) return next(new AppError('Trainer profile not found.', 404, 'NOT_FOUND'));
+
+      const startTime = new Date(req.body.startTime);
+      const durationMins = Number(req.body.durationMins || 60);
+      const endTime = req.body.endTime
+        ? new Date(req.body.endTime)
+        : new Date(startTime.getTime() + durationMins * 60_000);
+
+      if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime()) || endTime <= startTime) {
+        return next(new AppError('Session end time must be after start time.', 400, 'INVALID_TIME_RANGE'));
+      }
+
+      const jitsi = buildJitsiMeetingInfo(course.code);
+      const customUrl = typeof req.body.meetingUrl === 'string' && req.body.meetingUrl.trim() ? req.body.meetingUrl.trim() : '';
+      const meetingUrl = req.body.meetingProvider === 'CUSTOM' && customUrl ? customUrl : jitsi.meetingUrl;
+      const meetingRoomId = req.body.meetingProvider === 'CUSTOM' && customUrl ? null : jitsi.roomId;
 
       const token = `SES-QR-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
+      const status = req.body.startImmediately ? 'ACTIVE' : 'SCHEDULED';
 
       const created = await prisma.$transaction(async (tx) => {
         const session = await tx.trainingSession.create({
@@ -133,11 +214,17 @@ attendanceRouter.post(
             createdById: req.user!.id,
             title: req.body.title,
             description: req.body.description || null,
+            learningObjectives: req.body.learningObjectives || null,
             sessionDate: startTime,
             startTime,
             endTime,
+            durationMins,
             gracePeriodMins: req.body.gracePeriodMins ?? 15,
-            status: 'ACTIVE'
+            meetingProvider: req.body.meetingProvider || 'JITSI',
+            meetingRoomId,
+            meetingUrl,
+            isPublished: Boolean(req.body.isPublished),
+            status
           }
         });
 
@@ -154,13 +241,23 @@ attendanceRouter.post(
         return { session, qr };
       });
 
+      if (created.session.isPublished) {
+        await notifyEnrolledStudents(
+          course.id,
+          'New Live Class Scheduled',
+          `Live class "${created.session.title}" for ${course.title} is scheduled on ${startTime.toLocaleString()}.`,
+          'LIVE_CLASS',
+          { sessionId: created.session.id, courseId: course.id }
+        );
+      }
+
       await recordAuditLog({
         actorId: req.user!.id,
         action: 'TRAINING_SESSION_CREATED',
         entityType: 'TRAINING_SESSION',
         entityId: created.session.id,
         ipAddress: req.ip,
-        details: { courseId: course.id, trainerId: trainer.id, token }
+        details: { courseId: course.id, trainerId: trainer.id, status, meetingProvider: created.session.meetingProvider }
       });
 
       res.status(201).json({
@@ -177,7 +274,7 @@ attendanceRouter.post(
   }
 );
 
-// List training sessions (auto-closes expired sessions first so Absent statuses are always accurate)
+// List training / live class sessions
 attendanceRouter.get('/sessions', async (req: Request, res: Response, next: NextFunction) => {
   try {
     await autoCloseExpiredSessions();
@@ -194,7 +291,10 @@ attendanceRouter.get('/sessions', async (req: Request, res: Response, next: Next
         where: { studentId: req.user!.studentProfileId },
         select: { courseId: true }
       });
-      roleWhere = { courseId: { in: enrollments.map((e) => e.courseId) } };
+      roleWhere = {
+        courseId: { in: enrollments.map((e) => e.courseId) },
+        isPublished: true
+      };
     }
 
     const sessions = await prisma.trainingSession.findMany({
@@ -208,6 +308,9 @@ attendanceRouter.get('/sessions', async (req: Request, res: Response, next: Next
         trainer: { include: { user: { select: { fullName: true, email: true } } } },
         qrToken: role !== 'STUDENT',
         attendance: {
+          ...(role === 'STUDENT' && req.user!.studentProfileId
+            ? { where: { studentId: req.user!.studentProfileId } }
+            : {}),
           include: {
             student: { include: { user: { select: { fullName: true, email: true } } } }
           }
@@ -228,6 +331,244 @@ attendanceRouter.get('/sessions', async (req: Request, res: Response, next: Next
     });
 
     res.json({ success: true, data: enriched });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Edit / Reschedule upcoming session (Owner Trainer OR Admin/SuperAdmin)
+attendanceRouter.patch(
+  '/sessions/:id',
+  requireRoles('TRAINER', 'ADMIN', 'SUPER_ADMIN'),
+  validateBody(updateSessionSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const existing = await prisma.trainingSession.findUnique({
+        where: { id: req.params.id },
+        include: { course: true }
+      });
+      if (!existing) return next(new AppError('Live class session not found.', 404, 'NOT_FOUND'));
+
+      if (req.user!.role === 'TRAINER' && existing.trainerId !== req.user!.trainerProfileId) {
+        return next(new AppError('You can only edit your own scheduled sessions.', 403, 'FORBIDDEN'));
+      }
+      if (req.user!.role === 'ADMIN' && !req.user!.permissions.includes('MANAGE_ATTENDANCE')) {
+        return next(new AppError('Missing MANAGE_ATTENDANCE permission.', 403, 'FORBIDDEN_PERMISSION'));
+      }
+
+      const nextStart = req.body.startTime ? new Date(req.body.startTime) : existing.startTime;
+      const nextDuration = req.body.durationMins ?? existing.durationMins;
+      const nextEnd = req.body.endTime
+        ? new Date(req.body.endTime)
+        : req.body.startTime || req.body.durationMins
+        ? new Date(nextStart.getTime() + nextDuration * 60_000)
+        : existing.endTime;
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const ses = await tx.trainingSession.update({
+          where: { id: existing.id },
+          data: {
+            ...(req.body.title ? { title: req.body.title } : {}),
+            ...(req.body.description !== undefined ? { description: req.body.description || null } : {}),
+            ...(req.body.learningObjectives !== undefined ? { learningObjectives: req.body.learningObjectives || null } : {}),
+            sessionDate: nextStart,
+            startTime: nextStart,
+            endTime: nextEnd,
+            durationMins: nextDuration,
+            ...(req.body.meetingUrl !== undefined && req.body.meetingUrl ? { meetingUrl: req.body.meetingUrl } : {}),
+            ...(req.body.recordingUrl !== undefined ? { recordingUrl: req.body.recordingUrl || null } : {}),
+            ...(req.body.isPublished !== undefined ? { isPublished: req.body.isPublished } : {})
+          }
+        });
+
+        await tx.sessionQrToken.updateMany({
+          where: { sessionId: ses.id },
+          data: { expiresAt: nextEnd }
+        });
+
+        return ses;
+      });
+
+      if (updated.isPublished && (req.body.startTime || req.body.isPublished === true)) {
+        await notifyEnrolledStudents(
+          existing.courseId,
+          req.body.startTime ? 'Live Class Rescheduled' : 'Live Class Published',
+          `Session "${updated.title}" for ${existing.course.title} is scheduled for ${nextStart.toLocaleString()}.`,
+          'LIVE_CLASS_UPDATE',
+          { sessionId: updated.id, courseId: existing.courseId }
+        );
+      }
+
+      res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Start Live Class Session (Owner Trainer OR Admin/SuperAdmin)
+attendanceRouter.post(
+  '/sessions/:id/start',
+  requireRoles('TRAINER', 'ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const existing = await prisma.trainingSession.findUnique({
+        where: { id: req.params.id },
+        include: { course: true }
+      });
+      if (!existing) return next(new AppError('Live class session not found.', 404, 'NOT_FOUND'));
+
+      if (req.user!.role === 'TRAINER' && existing.trainerId !== req.user!.trainerProfileId) {
+        return next(new AppError('You can only start your own assigned sessions.', 403, 'FORBIDDEN'));
+      }
+      if (existing.status === 'CANCELLED' || existing.status === 'CLOSED') {
+        return next(new AppError(`Cannot start a ${existing.status.toLowerCase()} session.`, 400, 'INVALID_STATE'));
+      }
+
+      const now = new Date();
+      const endTime = existing.endTime <= now ? new Date(now.getTime() + existing.durationMins * 60_000) : existing.endTime;
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const ses = await tx.trainingSession.update({
+          where: { id: existing.id },
+          data: { status: 'ACTIVE', isPublished: true, endTime }
+        });
+        await tx.sessionQrToken.updateMany({
+          where: { sessionId: ses.id },
+          data: { isActive: true, expiresAt: endTime }
+        });
+        return ses;
+      });
+
+      await notifyEnrolledStudents(
+        existing.courseId,
+        'Live Class Has Started',
+        `"${updated.title}" (${existing.course.code}) is live now! Open Live Classes to join and scan QR attendance.`,
+        'LIVE_CLASS_STARTED',
+        { sessionId: updated.id, courseId: existing.courseId }
+      );
+
+      await recordAuditLog({
+        actorId: req.user!.id,
+        action: 'LIVE_SESSION_STARTED',
+        entityType: 'TRAINING_SESSION',
+        entityId: updated.id,
+        ipAddress: req.ip
+      });
+
+      res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Cancel Scheduled Live Class Session
+attendanceRouter.post(
+  '/sessions/:id/cancel',
+  requireRoles('TRAINER', 'ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const existing = await prisma.trainingSession.findUnique({
+        where: { id: req.params.id },
+        include: { course: true }
+      });
+      if (!existing) return next(new AppError('Session not found.', 404, 'NOT_FOUND'));
+
+      if (req.user!.role === 'TRAINER' && existing.trainerId !== req.user!.trainerProfileId) {
+        return next(new AppError('You can only cancel your own sessions.', 403, 'FORBIDDEN'));
+      }
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const ses = await tx.trainingSession.update({
+          where: { id: existing.id },
+          data: { status: 'CANCELLED', closedAt: new Date() }
+        });
+        await tx.sessionQrToken.updateMany({
+          where: { sessionId: ses.id },
+          data: { isActive: false }
+        });
+        return ses;
+      });
+
+      if (existing.isPublished) {
+        await notifyEnrolledStudents(
+          existing.courseId,
+          'Live Class Cancelled',
+          `The scheduled live class "${existing.title}" (${existing.course.code}) has been cancelled.`,
+          'LIVE_CLASS_CANCELLED',
+          { sessionId: existing.id, courseId: existing.courseId }
+        );
+      }
+
+      await recordAuditLog({
+        actorId: req.user!.id,
+        action: 'LIVE_SESSION_CANCELLED',
+        entityType: 'TRAINING_SESSION',
+        entityId: existing.id,
+        ipAddress: req.ip
+      });
+
+      res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Authorized Student Join Class (verifies enrollment, publication & session state; checks live attendance on server clock)
+attendanceRouter.post('/sessions/:id/join', requireRoles('STUDENT'), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const session = await prisma.trainingSession.findUnique({
+      where: { id: req.params.id },
+      include: { course: true }
+    });
+    if (!session || !session.isPublished) {
+      return next(new AppError('Live class session not found.', 404, 'NOT_FOUND'));
+    }
+    if (session.status === 'CANCELLED' || session.status === 'CLOSED') {
+      return next(new AppError(`This session is ${session.status.toLowerCase()}.`, 400, 'SESSION_UNAVAILABLE'));
+    }
+
+    const studentId = req.user!.studentProfileId!;
+    const enrollment = await prisma.studentEnrollment.findUnique({
+      where: { studentId_courseId: { studentId, courseId: session.courseId } }
+    });
+    if (!enrollment) {
+      return next(new AppError('You are not enrolled in this course and cannot join this live class.', 403, 'NOT_ENROLLED'));
+    }
+
+    const now = new Date();
+    let attendanceRecord = await prisma.attendanceRecord.findUnique({
+      where: { sessionId_studentId: { sessionId: session.id, studentId } }
+    });
+
+    if (session.status === 'ACTIVE' && !attendanceRecord && now.getTime() <= session.endTime.getTime()) {
+      const evaluated = evaluateAttendanceStatus(now, session.startTime, session.endTime, session.gracePeriodMins);
+      if (evaluated !== 'CLOSED') {
+        attendanceRecord = await prisma.attendanceRecord.create({
+          data: {
+            sessionId: session.id,
+            studentId,
+            status: evaluated,
+            scannedAt: now,
+            qrTokenUsed: 'LIVE_CLASS_JOIN',
+            ipAddress: req.ip || null
+          }
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      data: {
+        sessionId: session.id,
+        meetingUrl: session.meetingUrl,
+        meetingRoomId: session.meetingRoomId,
+        meetingProvider: session.meetingProvider,
+        attendanceStatus: attendanceRecord?.status || null
+      }
+    });
   } catch (err) {
     next(err);
   }
@@ -337,9 +678,7 @@ attendanceRouter.post(
       if (!session) return next(new AppError('Training session not found.', 404, 'NOT_FOUND'));
 
       const record = await prisma.attendanceRecord.upsert({
-        where: {
-          sessionId_studentId: { sessionId: session.id, studentId: req.body.studentId }
-        },
+        where: { sessionId_studentId: { sessionId: session.id, studentId: req.body.studentId } },
         update: {
           status: req.body.status,
           markedByAdminId: req.user!.id,
@@ -392,6 +731,9 @@ attendanceRouter.get(
         }
       });
       if (!session) return next(new AppError('Training session not found.', 404, 'NOT_FOUND'));
+      if (req.user!.role === 'TRAINER' && session.trainerId !== req.user!.trainerProfileId) {
+        return next(new AppError('Access denied for unassigned training session.', 403, 'FORBIDDEN'));
+      }
 
       const byStudent = new Map(session.attendance.map((a) => [a.studentId, a]));
       const rows = session.course.enrollments.map((enr) => {
@@ -452,18 +794,16 @@ attendanceRouter.post(
         include: { session: { include: { course: true } } }
       });
 
-      if (!qr) {
-        return next(new AppError('Invalid attendance QR token.', 404, 'INVALID_QR_TOKEN'));
-      }
+      if (!qr) return next(new AppError('Invalid attendance QR token.', 404, 'INVALID_QR_TOKEN'));
 
-      const now = new Date(); // Strictly backend server timestamp!
+      const now = new Date();
       const session = qr.session;
 
-      if (!qr.isActive || session.status === 'CLOSED' || now.getTime() > session.endTime.getTime()) {
-        if (session.status !== 'CLOSED' && now.getTime() > session.endTime.getTime()) {
+      if (!qr.isActive || session.status === 'CLOSED' || session.status === 'CANCELLED' || now.getTime() > session.endTime.getTime()) {
+        if ((session.status === 'SCHEDULED' || session.status === 'ACTIVE') && now.getTime() > session.endTime.getTime()) {
           await closeSessionAndMarkAbsent(session.id);
         }
-        return next(new AppError('This training session QR code has closed or expired.', 400, 'SESSION_CLOSED'));
+        return next(new AppError('This training session QR code has closed, expired, or been cancelled.', 400, 'SESSION_CLOSED'));
       }
 
       const studentId = req.user!.studentProfileId!;
@@ -549,7 +889,7 @@ attendanceRouter.get('/my', requireRoles('STUDENT'), async (req: Request, res: R
     const enrolledCourseIds = enrollments.map((e) => e.courseId);
 
     const sessions = await prisma.trainingSession.findMany({
-      where: { courseId: { in: enrolledCourseIds } },
+      where: { courseId: { in: enrolledCourseIds }, isPublished: true, status: { not: 'CANCELLED' } },
       include: {
         course: { select: { id: true, code: true, title: true } },
         trainer: { include: { user: { select: { fullName: true } } } },

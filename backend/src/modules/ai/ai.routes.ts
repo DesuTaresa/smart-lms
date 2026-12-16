@@ -3,12 +3,15 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { AppError } from '../../lib/errors';
-import { generateHybridAiAnswer } from '../../lib/rag';
+import { generateHybridAiAnswer, RagCitation } from '../../lib/rag';
+import { ExternalSourceCitation } from '../../lib/webSearch';
 import { authenticate } from '../../middleware/auth.middleware';
+import { requireRoles } from '../../middleware/rbac.middleware';
 import { validateBody } from '../../middleware/validate.middleware';
 
 export const aiRouter = Router();
 aiRouter.use(authenticate);
+aiRouter.use(requireRoles('STUDENT', 'ADMIN', 'SUPER_ADMIN'));
 
 const chatSchema = z.object({
   conversationId: z.string().optional(),
@@ -16,6 +19,23 @@ const chatSchema = z.object({
   message: z.string().trim().min(1, 'Message cannot be empty').max(3000),
   language: z.enum(['EN', 'OM', 'AM']).optional()
 });
+
+function unpackMessageCitations(raw: unknown): {
+  citations: RagCitation[];
+  externalSources: ExternalSourceCitation[];
+} {
+  if (Array.isArray(raw)) {
+    return { citations: raw as RagCitation[], externalSources: [] };
+  }
+  if (raw && typeof raw === 'object') {
+    const obj = raw as { modules?: RagCitation[]; external?: ExternalSourceCitation[] };
+    return {
+      citations: Array.isArray(obj.modules) ? obj.modules : [],
+      externalSources: Array.isArray(obj.external) ? obj.external : []
+    };
+  }
+  return { citations: [], externalSources: [] };
+}
 
 aiRouter.get('/conversations', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -45,7 +65,21 @@ aiRouter.get('/conversations/:id', async (req: Request, res: Response, next: Nex
     if (!conv || conv.userId !== req.user!.id) {
       return next(new AppError('AI conversation not found.', 404, 'NOT_FOUND'));
     }
-    res.json({ success: true, data: conv });
+
+    const formattedMessages = conv.messages.map((m) => {
+      const { citations, externalSources } = unpackMessageCitations(m.citations);
+      return {
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        mode: m.mode,
+        createdAt: m.createdAt,
+        citations,
+        externalSources
+      };
+    });
+
+    res.json({ success: true, data: { ...conv, messages: formattedMessages } });
   } catch (err) {
     next(err);
   }
@@ -69,7 +103,6 @@ aiRouter.post('/chat', validateBody(chatSchema), async (req: Request, res: Respo
     const user = req.user!;
     const language = (req.body.language || user.language || 'EN') as 'EN' | 'OM' | 'AM';
 
-    // Determine authorized courses for RAG access
     let allowedCourseIds: string[] = [];
     if (user.role === 'STUDENT' && user.studentProfileId) {
       const enrollments = await prisma.studentEnrollment.findMany({
@@ -77,12 +110,6 @@ aiRouter.post('/chat', validateBody(chatSchema), async (req: Request, res: Respo
         select: { courseId: true }
       });
       allowedCourseIds = enrollments.map((e) => e.courseId);
-    } else if (user.role === 'TRAINER' && user.trainerProfileId) {
-      const assignments = await prisma.trainerAssignment.findMany({
-        where: { trainerId: user.trainerProfileId },
-        select: { courseId: true }
-      });
-      allowedCourseIds = assignments.map((a) => a.courseId);
     } else {
       const all = await prisma.course.findMany({ select: { id: true } });
       allowedCourseIds = all.map((c) => c.id);
@@ -104,7 +131,7 @@ aiRouter.post('/chat', validateBody(chatSchema), async (req: Request, res: Respo
     }
 
     if (!conversation) {
-      const created = await prisma.aIConversation.create({
+      conversation = await prisma.aIConversation.create({
         data: {
           userId: user.id,
           courseId: req.body.courseId || null,
@@ -113,7 +140,6 @@ aiRouter.post('/chat', validateBody(chatSchema), async (req: Request, res: Respo
         },
         include: { messages: true }
       });
-      conversation = created;
     }
 
     const aiResult = await generateHybridAiAnswer({
@@ -123,6 +149,11 @@ aiRouter.post('/chat', validateBody(chatSchema), async (req: Request, res: Respo
       selectedCourseId: req.body.courseId || conversation.courseId,
       history: conversation.messages.map((m) => ({ role: m.role, content: m.content }))
     });
+
+    const packedCitations = {
+      modules: aiResult.citations,
+      external: aiResult.externalSources
+    };
 
     const [userMsg, assistantMsg] = await prisma.$transaction([
       prisma.aIMessage.create({
@@ -138,7 +169,7 @@ aiRouter.post('/chat', validateBody(chatSchema), async (req: Request, res: Respo
           conversationId: conversation.id,
           role: 'ASSISTANT',
           content: aiResult.answer,
-          citations: aiResult.citations as unknown as Prisma.InputJsonValue,
+          citations: packedCitations as unknown as Prisma.InputJsonValue,
           mode: aiResult.mode
         }
       }),
@@ -155,6 +186,7 @@ aiRouter.post('/chat', validateBody(chatSchema), async (req: Request, res: Respo
         userMessage: userMsg,
         assistantMessage: assistantMsg,
         citations: aiResult.citations,
+        externalSources: aiResult.externalSources,
         mode: aiResult.mode
       }
     });

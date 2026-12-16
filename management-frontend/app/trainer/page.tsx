@@ -43,9 +43,14 @@ export default function TrainerDashboardPage() {
             <h2 className="text-xl font-bold text-slate-900">Trainer Workspace — {user?.fullName}</h2>
             <p className="text-xs text-slate-500 mt-1">{user?.trainerProfile?.specialization}</p>
           </div>
-          <Link href="/trainer/modules" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold">
-            Upload Learning Module
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/trainer/live-classes" className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">
+              Manage Live Classes
+            </Link>
+            <Link href="/trainer/modules" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold">
+              Upload Learning Module
+            </Link>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

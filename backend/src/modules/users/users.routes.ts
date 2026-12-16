@@ -40,16 +40,33 @@ const updateAdminPermissionsSchema = z.object({
   permissionCodes: z.array(z.string())
 });
 
+const correctStudentNameSchema = z.object({
+  fullName: z.string().trim().min(2, 'Registered full name must be at least 2 characters').max(120),
+  reason: z.string().trim().min(3, 'Correction reason is required for audit trail').max(500)
+});
+
+export function ensureStudentCannotRename(role: string, requestedFullName?: string): void {
+  if (role === 'STUDENT' && requestedFullName !== undefined) {
+    throw new AppError(
+      'Students are not permitted to modify their registered name. Please contact an authorized Administrator.',
+      403,
+      'STUDENT_NAME_LOCKED'
+    );
+  }
+}
+
 usersRouter.patch('/me/profile', validateBody(updateProfileSchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user!.id;
     const role = req.user!.role;
 
+    ensureStudentCannotRename(role, req.body.fullName);
+
     const updated = await prisma.$transaction(async (tx) => {
       const user = await tx.user.update({
         where: { id: userId },
         data: {
-          ...(req.body.fullName ? { fullName: req.body.fullName } : {}),
+          ...(role !== 'STUDENT' && req.body.fullName ? { fullName: req.body.fullName } : {}),
           ...(req.body.phone !== undefined ? { phone: req.body.phone } : {})
         }
       });
@@ -192,6 +209,60 @@ usersRouter.patch(
       });
 
       res.json({ success: true, data: { id: updated.id, isActive: updated.isActive } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Authorized Admin / Super Admin: Correct a student's registered full name with audit log & notification
+usersRouter.patch(
+  '/students/:studentId/name',
+  requireRoles('ADMIN', 'SUPER_ADMIN'),
+  requirePermission('MANAGE_STUDENTS'),
+  validateBody(correctStudentNameSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const student = await prisma.studentProfile.findUnique({
+        where: { id: req.params.studentId },
+        include: { user: true }
+      });
+      if (!student) return next(new AppError('Student profile not found.', 404, 'NOT_FOUND'));
+
+      const previousName = student.user.fullName;
+      const newName = req.body.fullName;
+
+      const updatedUser = await prisma.$transaction(async (tx) => {
+        const user = await tx.user.update({
+          where: { id: student.userId },
+          data: { fullName: newName }
+        });
+
+        await tx.notification.create({
+          data: {
+            userId: student.userId,
+            title: 'Registered Name Updated by Administrator',
+            message: `Your official registered name was updated from "${previousName}" to "${newName}". Reason: ${req.body.reason}`,
+            type: 'ACCOUNT_CORRECTION'
+          }
+        });
+
+        return user;
+      });
+
+      await recordAuditLog({
+        actorId: req.user!.id,
+        action: 'STUDENT_NAME_CORRECTED',
+        entityType: 'STUDENT_PROFILE',
+        entityId: student.id,
+        ipAddress: req.ip,
+        details: { previousName, newName, reason: req.body.reason }
+      });
+
+      res.json({
+        success: true,
+        data: { studentId: student.id, userId: updatedUser.id, fullName: updatedUser.fullName }
+      });
     } catch (err) {
       next(err);
     }

@@ -15,5 +15,9 @@ export const env = {
   certificatesDir: path.resolve(process.cwd(), process.env.CERTIFICATES_DIR || './storage/certificates'),
   geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
   geminiModel: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
+  openaiApiKey: (process.env.OPENAI_API_KEY || '').trim(),
+  openaiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+  enableExternalAiSearch: process.env.ENABLE_EXTERNAL_AI_SEARCH !== 'false',
+  jitsiDomain: (process.env.JITSI_DOMAIN || 'https://meet.jit.si').replace(/\/+$/, ''),
   appName: process.env.APP_NAME || 'SmartLMS'
 };

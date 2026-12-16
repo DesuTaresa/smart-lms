@@ -19,7 +19,8 @@ import {
   Globe,
   Menu,
   X,
-  Briefcase
+  Briefcase,
+  Video
 } from 'lucide-react';
 import { useAuth, ManagementRole, homeRouteForRole } from './AuthProvider';
 import { LANGUAGE_LABELS, LangCode } from '@/lib/i18n';
@@ -61,6 +62,7 @@ export function ManagementShell({
 
   const trainerNav: NavLinkItem[] = [
     { href: '/trainer', label: t.trainerDashboard, icon: Briefcase },
+    { href: '/trainer/live-classes', label: t.trainerLiveClasses, icon: Video },
     { href: '/trainer/modules', label: t.trainerModules, icon: FileCode2 },
     { href: '/trainer/attendance', label: t.trainerAttendance, icon: QrCode },
     { href: '/trainer/students', label: t.trainerStudents, icon: Users },

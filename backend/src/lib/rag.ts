@@ -2,6 +2,7 @@ import zlib from 'zlib';
 import { env } from '../config/env';
 import { prisma } from './prisma';
 import { computeLocalEmbedding, cosineSimilarity, generateEmbeddingVector } from './embeddings';
+import { ExternalSourceCitation, searchExternalKnowledge } from './webSearch';
 
 export interface RagCitation {
   moduleId: string;
@@ -57,9 +58,6 @@ export function chunkModuleText(moduleTitle: string, text: string, chunkSize = 7
   return chunks;
 }
 
-/**
- * Pure Node ZIP local-header parser to extract plain text from word/document.xml inside DOCX files
- */
 export function extractTextFromDocxBuffer(buffer: Buffer): string {
   try {
     let offset = 0;
@@ -95,7 +93,7 @@ export function extractTextFromDocxBuffer(buffer: Buffer): string {
       offset = Math.max(offset + 1, dataStart + compSize);
     }
   } catch {
-    // Fallback if DOCX uses data descriptors or unusual zip framing
+    // fallback below
   }
   const readable = buffer.toString('utf8').match(/[a-zA-Z0-9.,:;!?()\-\s]{10,}/g) || [];
   return readable.join(' ').slice(0, 50000);
@@ -157,51 +155,43 @@ interface WebsiteFaq {
 
 const WEBSITE_FAQS: WebsiteFaq[] = [
   {
+    keywords: ['live class', 'join class', 'jitsi', 'online session', 'meeting'],
+    answer: {
+      EN: 'To join a live online class:\n1) Open **Live Classes** in the sidebar.\n2) Only sessions scheduled and published for your enrolled courses appear.\n3) Click **Join Class** on an active/upcoming session to launch the trainer-controlled Jitsi Meet session.\n4) Check in on **Scan Attendance QR** during the first 15 minutes to be marked **Present**.',
+      OM: 'Kutaa onlaayinii (Live Class) seenuuf:\n1) Menu cinaa irraa **Live Classes** banaa.\n2) **Join Class** tuqaa.',
+      AM: 'የቀጥታ የመስመር ላይ ክፍል ለመቀላቀል **Live Classes**ን ይክፈቱና **Join Class** የሚለውን ይጫኑ።'
+    }
+  },
+  {
     keywords: ['attendance', 'scan qr', 'present', 'late', 'absent', '15 minute', 'camera'],
     answer: {
-      EN: 'To check in or view your attendance:\n1) Open **Scan Attendance QR** in your sidebar and allow camera access during an active training session.\n2) Point your camera at the Trainer/Admin session QR code (or use the validated session token fallback).\n3) **Attendance Rules (Server Time)**: Joining before or within the first **15 minutes** of session start marks you **Present**; scanning after 15 minutes until session close marks you **Late**; not scanning before the session closes marks you **Absent**.\n4) Your full Present/Late/Absent breakdown and percentage appear on the **Attendance** page.',
-      OM: 'Hirmaannaa galmeessuuf ykn ilaaluuf:\n1) Menu irraa **Koodii QR Hirmaannaa** banaatii kaameraa eeyyamaa.\n2) Koodii QR waltajjii leenjisaa agarsiisamu iskaan godhaa.\n3) **Seera Hirmaannaa**: Daqiiqaa **15 jalqabaa** keessatti yoo iskaan gootan **Present**, daqiiqaa 15 booda **Late**, osoo hin iskaan godhiin yoo cufame **Absent** jedhama.',
-      AM: 'መገኘትዎን ለመመዝገብ ወይም ለማየት፡\n1) ከጎን ምናሌው **QR መገኘት ስካን** የሚለውን ይክፈቱ እና ካሜራ ይፍቀዱ።\n2) በአሰልጣኙ/አስተዳዳሪው የቀረበውን QR ኮድ ስካን ያድርጉ።\n3) **የመገኘት ደንብ**: ክፍለ ጊዜው ከጀመረ በመጀመሪያዎቹ **15 ደቂቃዎች** ውስጥ ስካን ካደረጉ **Present**፣ ከ15 ደቂቃ በኋላ **Late**፣ ሳይመዘገቡ ሲዘጋ **Absent** ይሆናሉ።'
+      EN: 'To check in or view attendance:\n1) Open **Scan Attendance QR** and allow camera access during a session.\n2) Joining before or within the first **15 minutes** marks you **Present**; after 15 minutes marks **Late**; not scanning before close marks **Absent**.',
+      OM: 'Hirmaannaa galmeessuuf **Koodii QR Hirmaannaa** banaa. Daqiiqaa 15 jalqabaa keessatti **Present**, booda **Late**, osoo hin galmeessiin **Absent**.',
+      AM: 'መገኘትዎን ለመመዝገብ **QR መገኘት ስካን**ን ይክፈቱ። በመጀመሪያዎቹ 15 ደቂቃዎች **Present**፣ ከዚያ በኋላ **Late**፣ ካልተመዘገቡ **Absent** ይሆናሉ።'
     }
   },
   {
     keywords: ['module', 'access module', 'learning material', 'download material', 'lesson'],
     answer: {
-      EN: 'To access your learning modules: 1) Open **Learning Modules** in the sidebar, 2) Choose your enrolled course, 3) Read lessons or download uploaded PDF/DOCX/TXT resources, and 4) Click **Mark Module Complete** to update your course progress.',
-      OM: 'Mojuulota barnootaa argachuuf: 1) Menu cinaa irraa **Mojuulota Barnootaa** banaa, 2) Koorsii galmooftan filadhaa, 3) Barnoota dubbisaa ykn faayila buufadhaa, 4) **Mojuula Xumuri** tuqaa.',
-      AM: 'የመማሪያ ሞጁሎችን ለማግኘት፡ 1) **የመማሪያ ሞጁሎች**ን ይክፈቱ፣ 2) ኮርስዎን ይምረጡ፣ 3) ትምህርቱን ያንብቡ ወይም ፋይሎችን ያውርዱ፣ 4) ሲጨርሱ **ሞጁሉን አጠናቅቅ** የሚለውን ይጫኑ።'
+      EN: 'Open **Learning Modules** from the sidebar, select your enrolled course, read materials or download files, and click **Mark Module Complete** to advance progress.',
+      OM: 'Menu irraa **Mojuulota Barnootaa** banaatii koorsii keessan dubbisaa ykn buufadhaa.',
+      AM: '**የመማሪያ ሞጁሎች**ን ይክፈቱ፣ ኮርስዎን ይምረጡ እና ትምህርቱን ያንብቡ።'
     }
   },
   {
-    keywords: ['progress', 'completion', 'percentage'],
+    keywords: ['eligible', 'certificate', 'download certificate'],
     answer: {
-      EN: 'To check your learning progress: Visit **Dashboard** or **Learning Modules** to see completed vs. total modules and your completion percentage.',
-      OM: 'Adeemsa barnootaa ilaaluuf: **Daashboordii** ykn **Mojuulota Barnootaa** banaa.',
-      AM: 'የመማር ሂደትዎን ለማየት **ዳሽቦርድ** ወይም **የመማሪያ ሞጁሎች** ገጽን ይክፈቱ።'
+      EN: 'Complete all course modules -> Status becomes **Eligible** -> Visit **Certificates** and click **Request Certificate Verification** -> Download your PDF once approved by an Administrator.',
+      OM: 'Mojuulota xumuraa -> Fuula **Waraqaa Ragaa** irraa mirkaneessa gaafadhaa -> Erga bulchaan hayyamee PDF buufadhaa.',
+      AM: 'ሁሉንም ሞጁሎች ያጠናቅቁ -> በ**ሰርተፍኬቶች** ገጽ ላይ ማረጋገጫ ይጠይቁ -> ሲጸድቅ PDF ያውርዱ።'
     }
   },
   {
-    keywords: ['trainer', 'contact trainer', 'mentor', 'instructor'],
+    keywords: ['reset password', 'forgot password', 'change password'],
     answer: {
-      EN: 'To view your assigned trainer: Open your **Dashboard** to see the trainer assigned to each enrolled course along with their specialization and email.',
-      OM: 'Leenjisaa keessan ilaaluuf: **Daashboordii** keessatti maqaa fi imeelii leenjisaa koorsii keessanii ilaalaa.',
-      AM: 'የተመደበልዎትን አሰልጣኝ ለማየት **ዳሽቦርድ** ላይ የአሰልጣኙን ስም እና ኢሜይል ይመልከቱ።'
-    }
-  },
-  {
-    keywords: ['eligible', 'eligibility', 'certificate', 'approve', 'download certificate'],
-    answer: {
-      EN: 'Certificates require **Administrator Verification**: 1) Complete all required learning modules (status becomes **Eligible**), 2) Visit **Certificates** and click **Request Certificate Verification**, 3) Once Admin approves your request, download your official PDF with embedded QR verification code.',
-      OM: 'Waraqaa ragaa argachuuf **Mirkaneessa Bulchaa** barbaachisa: 1) Mojuulota hunda xumuraa, 2) Fuula **Waraqaa Ragaa** irratti gaaffii ergaa, 3) Bulchaan erga mirkaneessee PDF buufadhaa.',
-      AM: 'ሰርተፍኬት ለማግኘት **የአስተዳዳሪ ማረጋገጫ** ያስፈልጋል፡ 1) ሁሉንም ሞጁሎች ያጠናቅቁ፣ 2) በ**ሰርተፍኬቶች** ገጽ ላይ ማረጋገጫ ይጠይቁ፣ 3) አስተዳዳሪው ሲያጸድቅ PDF ሰርተፍኬቱን ያውርዱ።'
-    }
-  },
-  {
-    keywords: ['reset password', 'forgot password', 'change password', 'password'],
-    answer: {
-      EN: 'To change or reset your password: Use **Profile & Security** when logged in, or click **Forgot Password?** on the login page for a secure time-limited reset link.',
-      OM: 'Jecha iccitii jijjiiruuf: Yoo seentanii jirtu ta’e **Piroofaayilii** banaa, yookiin fuula seensaa irratti **Jecha Iccitii Dagattanii?** tuqaa.',
-      AM: 'የይለፍ ቃልዎን ለመቀየር **መገለጫ እና ደህንነት**ን ይጠቀሙ ወይም በመግቢያ ገጹ ላይ **የይለፍ ቃል ረሱ?** የሚለውን ይጫኑ።'
+      EN: 'Use **Profile & Security** -> **Change Password** when logged in, or click **Forgot Password?** on the login screen.',
+      OM: 'Jijjiirraa jecha iccitiif **Piroofaayilii** ykn fuula seensaa irratti **Forgot Password?** fayyadamaa.',
+      AM: 'የይለፍ ቃልዎን ለመቀየር **መገለጫ እና ደህንነት** ወይም በመግቢያው ላይ **Forgot Password?** የሚለውን ይጠቀሙ።'
     }
   }
 ];
@@ -209,7 +199,7 @@ const WEBSITE_FAQS: WebsiteFaq[] = [
 export function matchWebsiteFaq(query: string, language: 'EN' | 'OM' | 'AM'): string | null {
   const lower = query.toLowerCase();
   const isWebsiteQuestion =
-    /(how do i|how can i|where do i|check my attendance|mark attendance|scan qr|access my|download my|contact my|reset my|forgot my|certificate eligib|akkamittan|akkamitti|እንዴት)/.test(
+    /(how do i|how can i|where do i|check my attendance|mark attendance|scan qr|join class|live class|access my|download my|contact my|reset my|forgot my|certificate eligib)/.test(
       lower
     );
   if (!isWebsiteQuestion) return null;
@@ -226,163 +216,156 @@ export function matchWebsiteFaq(query: string, language: 'EN' | 'OM' | 'AM'): st
   return best && bestHits > 0 ? best.answer[language] || best.answer.EN : null;
 }
 
-interface WebDevTopic {
+/**
+ * Safe deterministic math solver for arithmetic & linear equations without eval()
+ */
+export function trySolveMathQuery(query: string): string | null {
+  const cleaned = query.replace(/[^0-9+\-*/().^\s]/g, '').trim();
+  if (!cleaned || !/[0-9]/.test(cleaned) || !/[+\-*/^]/.test(cleaned)) return null;
+  if (!/^[0-9+\-*/().^\s]+$/.test(cleaned)) return null;
+
+  try {
+    const tokens = cleaned.match(/(\d+(?:\.\d+)?|\^|\*|\/|\+|-|\(|\))/g);
+    if (!tokens || tokens.length < 3) return null;
+    let pos = 0;
+
+    const peek = () => tokens[pos];
+    const consume = () => tokens[pos++];
+
+    const parseExpr = (): number => {
+      let val = parseTerm();
+      while (peek() === '+' || peek() === '-') {
+        const op = consume();
+        const rhs = parseTerm();
+        val = op === '+' ? val + rhs : val - rhs;
+      }
+      return val;
+    };
+
+    const parseTerm = (): number => {
+      let val = parsePower();
+      while (peek() === '*' || peek() === '/') {
+        const op = consume();
+        const rhs = parsePower();
+        if (op === '/' && rhs === 0) throw new Error('Division by zero');
+        val = op === '*' ? val * rhs : val / rhs;
+      }
+      return val;
+    };
+
+    const parsePower = (): number => {
+      let base = parsePrimary();
+      if (peek() === '^') {
+        consume();
+        base = Math.pow(base, parsePower());
+      }
+      return base;
+    };
+
+    const parsePrimary = (): number => {
+      const tok = peek();
+      if (tok === '(') {
+        consume();
+        const inner = parseExpr();
+        if (consume() !== ')') throw new Error('Unmatched parenthesis');
+        return inner;
+      }
+      if (tok === '-') {
+        consume();
+        return -parsePrimary();
+      }
+      consume();
+      const num = Number(tok);
+      if (Number.isNaN(num)) throw new Error('Invalid number');
+      return num;
+    };
+
+    const result = parseExpr();
+    if (pos !== tokens.length || !Number.isFinite(result)) return null;
+    return `**[Step-by-Step Mathematics Solution]**\n\nExpression: \`${cleaned}\`\nResult: **${Number(result.toFixed(6))}**`;
+  } catch {
+    return null;
+  }
+}
+
+interface GeneralDomainTopic {
   keywords: string[];
+  subject: string;
   title: string;
   explanation: string;
-  codeExample: string;
-  quizTip: string;
+  example?: string;
 }
 
-const GENERAL_WEB_DEV_KNOWLEDGE: WebDevTopic[] = [
+const GENERAL_ACADEMIC_KNOWLEDGE: GeneralDomainTopic[] = [
   {
     keywords: ['react', 'jsx', 'usestate', 'useeffect', 'component', 'props', 'hooks'],
-    title: 'React.js Components, Props & Hooks',
+    subject: 'Computer Science / Web Development',
+    title: 'React.js Components & Hooks',
     explanation:
-      'React is a declarative JavaScript library for building component-based user interfaces. Functional components accept immutable `props` and manage reactive UI state via Hooks such as `useState` and side-effects via `useEffect`.',
-    codeExample: `import { useState, useEffect } from 'react';
-
-export function Counter({ initial = 0 }: { initial?: number }) {
-  const [count, setCount] = useState(initial);
-  useEffect(() => {
-    document.title = \`Count: \${count}\`;
-  }, [count]);
-  return (
-    <button onClick={() => setCount((c) => c + 1)}>
-      Clicked {count} times
-    </button>
-  );
-}`,
-    quizTip: 'Practice: Try lifting `count` state into a parent component and passing it down via `props`.'
+      'React is a declarative UI library where reusable functional components accept `props` and manage reactive state with Hooks such as `useState` and side-effects with `useEffect`.',
+    example: `import { useState } from 'react';\nexport function Counter() {\n  const [count, setCount] = useState(0);\n  return <button onClick={() => setCount(c => c + 1)}>{count}</button>;\n}`
   },
   {
-    keywords: ['typescript', 'interface', 'type', 'generic', 'static typing'],
-    title: 'TypeScript Type Safety & Interfaces',
+    keywords: ['typescript', 'interface', 'generic', 'static typing'],
+    subject: 'Programming Languages',
+    title: 'TypeScript Type System',
     explanation:
-      'TypeScript extends JavaScript with static type checking caught at compile time before runtime bugs occur. Use `interface` or `type` to describe API payloads, component props, and generic utility functions.',
-    codeExample: `interface Student {
-  id: string;
-  fullName: string;
-  progressPct: number;
-}
-
-function isEligible(student: Student): boolean {
-  return student.progressPct >= 100;
-}`,
-    quizTip: 'Practice: Write a generic `ApiResponse<T>` wrapper type with `{ success: boolean; data: T }`.'
+      'TypeScript adds compile-time static types on top of JavaScript using `interface`, `type`, unions, and generics to catch defects before runtime.',
+    example: `interface ApiResponse<T> { success: boolean; data: T; }\nfunction unwrap<T>(res: ApiResponse<T>): T { return res.data; }`
   },
   {
-    keywords: ['next', 'nextjs', 'app router', 'ssr', 'server component'],
-    title: 'Next.js App Router & Client/Server Components',
+    keywords: ['python', 'django', 'flask', 'oop', 'algorithm', 'big o', 'data structure'],
+    subject: 'Computer Science & Backend',
+    title: 'Python, Algorithms & Backend Engineering',
     explanation:
-      'Next.js provides file-system routing under `app/`, built-in SSR/SSG optimization, and separation between Server Components (default) and interactive Client Components (`"use client"`).',
-    codeExample: `'use client';
-import { useState } from 'react';
-
-export default function SearchBox() {
-  const [query, setQuery] = useState('');
-  return <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search..." />;
-}`,
-    quizTip: 'Tip: Keep data-fetching hooks (`useEffect`) in `"use client"` components when using browser tokens.'
+      'Python emphasizes readable syntax and powers web backends (Django, Flask) and AI/Data Science. When analyzing algorithms, evaluate time & space complexity with Big-O notation (e.g., O(1) hash lookup vs O(n log n) sorting).',
+    example: `def binary_search(arr: list[int], target: int) -> int:\n    lo, hi = 0, len(arr) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if arr[mid] == target: return mid\n        if arr[mid] < target: lo = mid + 1\n        else: hi = mid - 1\n    return -1`
   },
   {
-    keywords: ['html', 'css', 'flexbox', 'grid', 'responsive', 'tailwind', 'ui', 'ux'],
-    title: 'HTML5, CSS3, Responsive Design & Tailwind UI/UX',
+    keywords: ['calculus', 'derivative', 'integral', 'algebra', 'matrix', 'probability', 'statistics', 'pythagorean'],
+    subject: 'Mathematics',
+    title: 'Mathematics Fundamentals',
     explanation:
-      'Semantic HTML5 (`<header>`, `<main>`, `<nav>`, `<section>`) improves accessibility and SEO. Modern responsive layouts rely on CSS Flexbox (`display: flex`) for 1D rows/columns and CSS Grid (`grid-template-columns`) for 2D responsive card grids.',
-    codeExample: `<div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-  <article class="p-4 rounded-xl border bg-white">Card 1</article>
-  <article class="p-4 rounded-xl border bg-white">Card 2</article>
-  <article class="p-4 rounded-xl border bg-white">Card 3</article>
-</div>`,
-    quizTip: 'UI/UX tip: Always ensure mobile navigation collapses cleanly and interactive controls have clear contrast.'
+      '• **Algebra**: Isolate unknowns by applying symmetric inverse operations.\n• **Calculus**: A derivative represents instantaneous rate of change (slope of tangent line); an integral computes accumulated area under a curve.\n• **Statistics**: Mean measures central tendency, while standard deviation measures spread around the mean.',
+    example: 'Power Rule for Derivatives: d/dx (x^n) = n * x^(n - 1)\nExample: d/dx (x^3 + 4x) = 3x^2 + 4'
   },
   {
-    keywords: ['javascript', 'async', 'await', 'promise', 'fetch', 'closure', 'dom', 'es6'],
-    title: 'Modern JavaScript (ES6+), Promises & Async/Await',
+    keywords: ['physics', 'newton', 'force', 'velocity', 'chemistry', 'atom', 'biology', 'dna', 'cell', 'photosynthesis'],
+    subject: 'Natural Sciences',
+    title: 'Core Science Principles',
     explanation:
-      'JavaScript runs asynchronously using the Event Loop. `async`/`await` wraps `Promise` chains cleanly inside `try/catch` blocks, ideal for calling REST APIs with `fetch()`.',
-    codeExample: `async function fetchCourses(token: string) {
-  try {
-    const res = await fetch('/api/courses', {
-      headers: { Authorization: \`Bearer \${token}\` }
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return await res.json();
-  } catch (err) {
-    console.error('Failed to load courses:', err);
-  }
-}`,
-    quizTip: 'Practice: Always check `res.ok` because `fetch()` only rejects on network errors, not HTTP 404/500.'
+      '• **Physics**: Newton’s Second Law relates force, mass, and acceleration (`F = m * a`).\n• **Chemistry**: Chemical reactions conserve mass and rearrange valence electrons via covalent or ionic bonds.\n• **Biology**: DNA encodes genetic instructions transcribed into RNA and translated into proteins inside cells.',
+    example: 'Kinetic Energy: KE = 1/2 * m * v^2 (Joules)'
   },
   {
-    keywords: ['node', 'express', 'rest api', 'backend', 'middleware', 'jwt', 'auth', 'django', 'flask', 'python', 'php', 'laravel'],
-    title: 'Backend REST APIs, Middleware & JWT Authentication',
+    keywords: ['business', 'economics', 'supply', 'demand', 'marketing', 'roi', 'accounting', 'profit'],
+    subject: 'Business & Economics',
+    title: 'Business, Finance & Economics',
     explanation:
-      'Backend APIs expose structured REST endpoints (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) protected by authentication middleware (verifying JWT signatures and loading user roles from the database) plus input validation.',
-    codeExample: `// Express protected route with Role-Based Access Control
-app.get('/api/admin/reports', authenticate, requireRoles('ADMIN', 'SUPER_ADMIN'), (req, res) => {
-  res.json({ success: true, actor: req.user.email });
-});`,
-    quizTip: 'Security rule: Never trust client-supplied roles; always authorize from the verified DB user on the backend.'
+      '• **Microeconomics**: Market equilibrium occurs where quantity demanded equals quantity supplied.\n• **Finance**: Return on Investment (ROI) = `(Net Profit / Cost of Investment) × 100%`.\n• **Management**: Clear OKRs align measurable deliverables with customer outcomes.'
   },
   {
-    keywords: ['postgres', 'postgresql', 'mysql', 'sql', 'mongodb', 'firebase', 'database', 'prisma', 'index', 'normalization', 'join'],
-    title: 'Relational & NoSQL Databases, Normalization & Indexing',
+    keywords: ['postgres', 'postgresql', 'mysql', 'sql', 'mongodb', 'database', 'normalization', 'join'],
+    subject: 'Databases',
+    title: 'SQL, Normalization & Relational Design',
     explanation:
-      'PostgreSQL and MySQL store structured tables connected by primary keys (`PK`), foreign keys (`FK`), unique constraints (e.g., unique `(sessionId, studentId)` for attendance), and B-tree indexes for fast lookups. MongoDB & Firebase store flexible JSON documents.',
-    codeExample: `SELECT s.student_code, COUNT(a.id) FILTER (WHERE a.status = 'PRESENT') AS present_count
-FROM students s
-LEFT JOIN attendance_records a ON a.student_id = s.id
-GROUP BY s.student_code;`,
-    quizTip: 'Performance tip: Add composite indexes on frequently queried foreign-key + status pairs.'
-  },
-  {
-    keywords: ['git', 'github', 'docker', 'devops', 'deploy', 'cybersecurity', 'xss', 'sql injection', 'testing', 'debug', 'angular', 'vue'],
-    title: 'Git, DevOps, Testing & Web Cybersecurity',
-    explanation:
-      'Version code with Git branches (`git checkout -b feature/...`), containerize builds with Docker, prevent SQL injection via parameterized ORM queries, prevent XSS by escaping output and using `helmet()`, and verify business logic with automated unit/integration tests.',
-    codeExample: `# Common safe Git feature workflow
-git checkout -b feat/qr-attendance
-npm test
-git add . && git commit -m "feat: implement QR attendance validation"`,
-    quizTip: 'Debugging tip: Inspect network status codes (400 validation vs 401 unauthenticated vs 403 forbidden) first.'
+      'Relational databases enforce 3rd Normal Form (3NF) with primary keys, foreign keys, unique constraints, and B-tree indexes so data stays consistent and queries scale efficiently.',
+    example: `SELECT c.code, COUNT(e.id) AS total_students\nFROM courses c LEFT JOIN student_enrollments e ON e.course_id = c.id\nGROUP BY c.code;`
   }
 ];
 
-export function answerGeneralWebDevQuestion(query: string, language: 'EN' | 'OM' | 'AM'): string | null {
+function matchBuiltInAcademicKnowledge(query: string): GeneralDomainTopic | null {
   const lower = query.toLowerCase();
-  const isQuizRequest = /(quiz|exercise|practice question|test me)/.test(lower);
-  const isDebugRequest = /(debug|error|fix|bug|broken|not working)/.test(lower);
-
-  let best: WebDevTopic | null = null;
-  let bestScore = 0;
-  for (const topic of GENERAL_WEB_DEV_KNOWLEDGE) {
-    const score = topic.keywords.reduce((acc, kw) => acc + (lower.includes(kw) ? 1 : 0), 0);
-    if (score > bestScore) {
-      bestScore = score;
+  let best: GeneralDomainTopic | null = null;
+  let bestHits = 0;
+  for (const topic of GENERAL_ACADEMIC_KNOWLEDGE) {
+    const hits = topic.keywords.reduce((acc, k) => acc + (lower.includes(k) ? 1 : 0), 0);
+    if (hits > bestHits) {
+      bestHits = hits;
       best = topic;
     }
   }
-
-  if (!best || bestScore === 0) return null;
-
-  const prefix: Record<'EN' | 'OM' | 'AM', string> = {
-    EN: `[General Web Development Knowledge — ${best.title}]`,
-    OM: `[Beekumsa Waliigalaa Misooma Weebii — ${best.title}]`,
-    AM: `[አጠቃላይ የድረ-ገጽ ልማት እውቀት — ${best.title}]`
-  };
-
-  const parts = [prefix[language], best.explanation, `\`\`\`typescript\n${best.codeExample}\n\`\`\``];
-  if (isDebugRequest) {
-    parts.push('Debugging Checklist: 1) Check browser DevTools Console & Network status code, 2) Verify request payload matches schema, 3) Check backend logs and auth headers.');
-  }
-  if (isQuizRequest) {
-    parts.push(`Quick Exercise: ${best.quizTip}`);
-  } else {
-    parts.push(best.quizTip);
-  }
-  return parts.join('\n\n');
+  return bestHits > 0 ? best : null;
 }
 
 export async function retrieveRelevantChunks(
@@ -398,18 +381,11 @@ export async function retrieveRelevantChunks(
 
   const chunks = await prisma.moduleChunk.findMany({
     where: {
-      module: {
-        isPublished: true,
-        courseId: { in: targetCourseIds }
-      }
+      module: { isPublished: true, courseId: { in: targetCourseIds } }
     },
     include: {
       embedding: true,
-      module: {
-        include: {
-          course: { select: { title: true } }
-        }
-      }
+      module: { include: { course: { select: { title: true } } } }
     },
     take: 350
   });
@@ -434,7 +410,6 @@ export async function retrieveRelevantChunks(
       }
       if (contentLower.includes(query.toLowerCase())) score += 4;
 
-      // Vector cosine similarity boost from DocumentEmbedding (or on-the-fly fallback vector)
       const vec =
         chunk.embedding && chunk.embedding.dimensions === 256
           ? chunk.embedding.vector
@@ -456,64 +431,96 @@ export async function retrieveRelevantChunks(
   return scored.slice(0, limit);
 }
 
-async function callGeminiHybridAgent(
+async function callConfiguredLlmProvider(
+  systemPrompt: string,
   prompt: string,
-  citations: RagCitation[],
-  language: 'EN' | 'OM' | 'AM',
-  history: Array<{ role: string; content: string }>,
-  preferUploadedMaterials: boolean
+  history: Array<{ role: string; content: string }>
 ): Promise<string | null> {
-  if (!env.geminiApiKey) return null;
+  const recentHistory = history.slice(-8);
 
-  const langLabel = language === 'OM' ? 'Afaan Oromoo' : language === 'AM' ? 'Amharic (አማርኛ)' : 'English';
-  const contextText =
-    citations.length > 0
-      ? citations.map((c, idx) => `[Uploaded Source ${idx + 1}: ${c.courseTitle} / ${c.moduleTitle}]\n${c.snippet}`).join('\n\n')
-      : 'No uploaded learning module snippets matched this query.';
-
-  const systemPrompt = [
-    'You are the SmartLMS Intelligent Web Development & Learning Agent.',
-    `Respond clearly in ${langLabel}.`,
-    'You can answer THREE kinds of questions accurately:',
-    '1) Questions about uploaded learning modules (use the UPLOADED COURSE CONTEXT below and cite module titles explicitly).',
-    '2) General web development questions (HTML, CSS, JS, TS, React, Angular, Vue, Next.js, Node, Express, Python, Django, Flask, PHP, Laravel, SQL/NoSQL, Git, DevOps, Security, Testing) using your expert knowledge with code examples.',
-    '3) SmartLMS website usage questions.',
-    'Always clearly distinguish between information from uploaded training modules vs general web development knowledge.',
-    preferUploadedMaterials && citations.length === 0
-      ? 'The student specifically asked about uploaded training modules, but no matching module content was retrieved. State clearly that it was not found in the uploaded materials.'
-      : '',
-    '',
-    'UPLOADED COURSE CONTEXT:',
-    contextText
-  ].join('\n');
-
-  const recentHistory = history.slice(-6).map((m) => ({
-    role: m.role === 'ASSISTANT' ? 'model' : 'user',
-    parts: [{ text: m.content }]
-  }));
-
-  try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${env.geminiModel}:generateContent?key=${encodeURIComponent(
-      env.geminiApiKey
-    )}`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [...recentHistory, { role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.3, maxOutputTokens: 900 }
-      })
-    });
-    if (!response.ok) return null;
-    const json = (await response.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    return text || null;
-  } catch {
-    return null;
+  if (env.geminiApiKey) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${env.geminiModel}:generateContent?key=${encodeURIComponent(
+        env.geminiApiKey
+      )}`;
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [
+            ...recentHistory.map((m) => ({
+              role: m.role === 'ASSISTANT' ? 'model' : 'user',
+              parts: [{ text: m.content }]
+            })),
+            { role: 'user', parts: [{ text: prompt }] }
+          ],
+          generationConfig: { temperature: 0.4, maxOutputTokens: 1200 }
+        }),
+        signal: AbortSignal.timeout(15000)
+      });
+      if (response.ok) {
+        const json = (await response.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (text) return text;
+      }
+    } catch {
+      // Fall through cleanly
+    }
   }
+
+  if (env.openaiApiKey) {
+    try {
+      const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.openaiApiKey}`
+        },
+        body: JSON.stringify({
+          model: env.openaiModel,
+          temperature: 0.4,
+          max_tokens: 1200,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            ...recentHistory.map((m) => ({
+              role: m.role === 'ASSISTANT' ? 'assistant' : 'user',
+              content: m.content
+            })),
+            { role: 'user', content: prompt }
+          ]
+        }),
+        signal: AbortSignal.timeout(15000)
+      });
+      if (response.ok) {
+        const json = (await response.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const text = json.choices?.[0]?.message?.content?.trim();
+        if (text) return text;
+      }
+    } catch {
+      // Fall through cleanly
+    }
+  }
+
+  return null;
+}
+
+function resolveFollowUpQuery(prompt: string, history: Array<{ role: string; content: string }>): string {
+  const lower = prompt.trim().toLowerCase();
+  const isVagueFollowUp =
+    prompt.trim().split(/\s+/).length <= 8 &&
+    /(more|example|detail|explain that|why|how does that|step by step|summarize|quiz|exercise|further|clarify)/.test(
+      lower
+    );
+  if (!isVagueFollowUp || history.length === 0) return prompt;
+
+  const prevUserTurns = history.filter((m) => m.role === 'USER').slice(-2);
+  if (prevUserTurns.length === 0) return prompt;
+  return `${prevUserTurns[prevUserTurns.length - 1].content} — Follow-up: ${prompt}`;
 }
 
 export async function generateHybridAiAnswer(input: {
@@ -525,63 +532,122 @@ export async function generateHybridAiAnswer(input: {
 }): Promise<{
   answer: string;
   citations: RagCitation[];
-  mode: 'WEBSITE_GUIDE' | 'GEMINI_HYBRID' | 'MODULE_RAG' | 'GENERAL_WEB_DEV';
+  externalSources: ExternalSourceCitation[];
+  mode: 'WEBSITE_GUIDE' | 'LLM_HYBRID' | 'HYBRID_COMBINED' | 'MODULE_RAG' | 'GENERAL_KNOWLEDGE';
 }> {
-  // 1. Check Website Navigation / Attendance / Certificate Help
+  // 1. Platform / Website assistance
   const faqAnswer = matchWebsiteFaq(input.prompt, input.language);
   if (faqAnswer) {
-    return { answer: faqAnswer, citations: [], mode: 'WEBSITE_GUIDE' };
+    return { answer: faqAnswer, citations: [], externalSources: [], mode: 'WEBSITE_GUIDE' };
   }
 
-  const lower = input.prompt.toLowerCase();
-  const explicitlyAsksUploaded = /(my module|uploaded module|uploaded file|lecture|third topic|module \d|course material|summarize module)/.test(
+  const effectiveQuery = resolveFollowUpQuery(input.prompt, input.history);
+  const lower = effectiveQuery.toLowerCase();
+  const explicitlyAsksUploaded = /(my module|uploaded module|uploaded file|lecture|module \d|course material|summarize module)/.test(
     lower
   );
 
-  // 2. Retrieve Vector/RAG chunks from student's authorized uploaded courses
-  const citations = await retrieveRelevantChunks(input.prompt, input.allowedCourseIds, input.selectedCourseId, 4);
+  // 2. Gather BOTH internal uploaded module context AND external web sources in parallel
+  const [citations, externalSources] = await Promise.all([
+    retrieveRelevantChunks(effectiveQuery, input.allowedCourseIds, input.selectedCourseId, 4),
+    explicitlyAsksUploaded ? Promise.resolve([]) : searchExternalKnowledge(effectiveQuery)
+  ]);
 
-  // 3. Use Gemini LLM + RAG if API key is configured
-  const geminiText = await callGeminiHybridAgent(input.prompt, citations, input.language, input.history, explicitlyAsksUploaded);
-  if (geminiText) {
+  const langLabel = input.language === 'OM' ? 'Afaan Oromoo' : input.language === 'AM' ? 'Amharic (አማርኛ)' : 'English';
+  const moduleContext =
+    citations.length > 0
+      ? citations.map((c, idx) => `[Uploaded Module ${idx + 1}: ${c.courseTitle} / ${c.moduleTitle}]\n${c.snippet}`).join('\n\n')
+      : 'None matched.';
+  const webContext =
+    externalSources.length > 0
+      ? externalSources.map((s, idx) => `[External Source ${idx + 1}: ${s.title} (${s.url})]\n${s.snippet}`).join('\n\n')
+      : 'None fetched.';
+
+  const systemPrompt = [
+    'You are an expert, ChatGPT/Claude/Gemini-level Intelligent Educational AI Tutor integrated into SmartLMS.',
+    `Always reply in clear, well-structured ${langLabel}.`,
+    'Answer questions across ALL academic and professional domains: programming, mathematics, science, business, technology, history, writing, and study skills.',
+    'Do NOT restrict yourself to uploaded modules. Use your general knowledge AND the contexts below when helpful.',
+    'Whenever you draw from UPLOADED COURSE MATERIALS, explicitly label that section "[From Your Uploaded Learning Modules]".',
+    'Whenever you use EXTERNAL VERIFIED SOURCES or general knowledge, label it "[General Knowledge & External Sources]" and include clickable markdown citations.',
+    'If information is uncertain or cannot be verified, explicitly state your uncertainty rather than inventing facts.',
+    '',
+    'UPLOADED COURSE MATERIALS CONTEXT:',
+    moduleContext,
+    '',
+    'EXTERNAL SEARCH CONTEXT:',
+    webContext
+  ].join('\n');
+
+  // 3. Try configured LLM provider (Gemini or OpenAI) first
+  const llmReply = await callConfiguredLlmProvider(systemPrompt, input.prompt, input.history);
+  if (llmReply) {
     return {
-      answer: geminiText,
+      answer: llmReply,
       citations,
-      mode: 'GEMINI_HYBRID'
+      externalSources,
+      mode: 'LLM_HYBRID'
     };
   }
 
-  // 4. Offline Hybrid Agent: Prefer Uploaded Module RAG if explicit OR strong match, else General Web Dev Agent!
-  if (explicitlyAsksUploaded && citations.length === 0) {
-    const missingModuleMsg: Record<'EN' | 'OM' | 'AM', string> = {
-      EN: 'I checked your authorized uploaded learning modules, but I could not find content matching that specific section. Please verify the module is uploaded or ask your trainer for details.',
-      OM: 'Mojuulota barnootaa keessan keessa barbaadeera garuu qabiyyeen sun hin argamne. Maaloo mojuulli fe’amuu isaa mirkaneeffadhaa.',
-      AM: 'በተጫኑት የመማሪያ ሞጁሎች ውስጥ ፈልጌ ነበር ነገር ግን የተጠቀሰው ክፍል አልተገኘም። ሞጁሉ መጫኑን ያረጋግጡ ወይም አሰልጣኝዎን ይጠይቁ።'
+  // 4. Intelligent Offline / External-Search Fallback Agent
+  const sections: string[] = [];
+
+  if (citations.length > 0) {
+    const modLines = citations.map((c, i) => `${i + 1}. **${c.moduleTitle}** (${c.courseTitle}):\n${c.snippet}`).join('\n\n');
+    sections.push(`**[From Your Uploaded Learning Modules]**\n\n${modLines}`);
+  }
+
+  const mathSolution = trySolveMathQuery(input.prompt);
+  if (mathSolution) {
+    sections.push(mathSolution);
+  }
+
+  const builtinTopic = matchBuiltInAcademicKnowledge(effectiveQuery);
+  if (builtinTopic) {
+    const topicBlock = [
+      `**[General Academic & Technical Knowledge — ${builtinTopic.subject}: ${builtinTopic.title}]**`,
+      builtinTopic.explanation,
+      builtinTopic.example ? `\`\`\`text\n${builtinTopic.example}\n\`\`\`` : ''
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    sections.push(topicBlock);
+  }
+
+  if (externalSources.length > 0) {
+    const extLines = externalSources
+      .map((s) => `• **[${s.title}](${s.url})** (${s.provider}): ${s.snippet}`)
+      .join('\n\n');
+    sections.push(`**[External Verified Sources]**\n\n${extLines}`);
+  }
+
+  if (sections.length > 0) {
+    const mode =
+      citations.length > 0 && (externalSources.length > 0 || builtinTopic || mathSolution)
+        ? 'HYBRID_COMBINED'
+        : citations.length > 0
+        ? 'MODULE_RAG'
+        : 'GENERAL_KNOWLEDGE';
+    return {
+      answer: sections.join('\n\n---\n\n'),
+      citations,
+      externalSources,
+      mode
     };
-    return { answer: missingModuleMsg[input.language], citations: [], mode: 'MODULE_RAG' };
   }
 
-  const generalAnswer = answerGeneralWebDevQuestion(input.prompt, input.language);
-
-  if (citations.length > 0 && (explicitlyAsksUploaded || !generalAnswer || citations[0].score >= 5)) {
-    const ragHeader: Record<'EN' | 'OM' | 'AM', string> = {
-      EN: '**[From Your Uploaded Training Materials]**\nHere is the relevant content retrieved from your course modules:',
-      OM: '**[Qabiyyee Mojuulota Barnootaa Keessanii Irraa]**\nOdeeffannoon barbaachisaan armaan gadiiti:',
-      AM: '**[ከተጫኑት የመማሪያ ሞጁሎችዎ የተገኘ]**\nከኮርስ ሞጁሎችዎ የተገኙት ዋና ነጥቦች እነሆ፡'
-    };
-    const body = citations.map((c, i) => `${i + 1}. **${c.moduleTitle}** (${c.courseTitle}):\n${c.snippet}`).join('\n\n');
-    const combined = generalAnswer ? `${ragHeader[input.language]}\n\n${body}\n\n---\n\n${generalAnswer}` : `${ragHeader[input.language]}\n\n${body}`;
-    return { answer: combined, citations, mode: 'MODULE_RAG' };
-  }
-
-  if (generalAnswer) {
-    return { answer: generalAnswer, citations: [], mode: 'GENERAL_WEB_DEV' };
-  }
-
-  const honestFallback: Record<'EN' | 'OM' | 'AM', string> = {
-    EN: 'I do not have enough verified information in your uploaded course materials or web development knowledge base to answer that reliably. Try asking about HTML, CSS, JavaScript, TypeScript, React, Next.js, Node.js, Python/Django, Databases, Git, or your uploaded training modules.',
-    OM: 'Gaaffii kanaaf deebii sirrii kennuuf odeeffannoon gahaan hin jiru. Waa’ee HTML, CSS, JavaScript, TypeScript, React, Next.js, Node.js, Python/Django, Kuusdeetaa, ykn mojuulota fe’aman gaafadhaa.',
-    AM: 'ለዚህ ጥያቄ አስተማማኝ መልስ ለመስጠት በቂ መረጃ የለኝም። ስለ HTML፣ CSS፣ JavaScript፣ TypeScript፣ React፣ Next.js፣ Node.js፣ Python/Django፣ ዳታቤዝ ወይም ስለ ተጫኑ ሞጁሎችዎ ይጠይቁ።'
+  // 5. Honest uncertainty message when offline & outside local knowledge
+  const uncertainMsg: Record<'EN' | 'OM' | 'AM', string> = {
+    EN: 'I do not have enough verified offline or external context right now to answer that specific question with certainty (note: no cloud LLM API key is configured and external search could not retrieve a verified match). Configure `GEMINI_API_KEY` or `OPENAI_API_KEY` for full open-ended tutoring, or rephrase your question around programming, math, science, business, or your uploaded modules.',
+    OM: 'Gaaffii kanaaf yeroo ammaa odeeffannoo mirkanaa’aa gahaa hin arganne (furtuun API AI hin hidhamne ykn barbaachi alaa hin milkoofne). Maaloo `GEMINI_API_KEY` ykn `OPENAI_API_KEY` galchaa yookiin waa’ee pirograamingii, herregaa, saayinsii, daldalaa ykn mojuulota keessanii gaafadhaa.',
+    AM: 'ለዚህ ጥያቄ አሁን ላይ በቂ የተረጋገጠ መረጃ አላገኘሁም (የክላውድ AI ቁልፍ አልተዋቀረም ወይም የውጭ ፍለጋ አልተገኘም)። ሙሉ ለሙሉ ለመጠቀም `GEMINI_API_KEY` ወይም `OPENAI_API_KEY` ያዋቅሩ ወይም ስለ ፕሮግራሚንግ፣ ሂሳብ፣ ሳይንስ፣ ቢዝነስ ወይም ስለ ሞጁሎችዎ ይጠይቁ።'
   };
-  return { answer: honestFallback[input.language], citations: [], mode: 'MODULE_RAG' };
+
+  return {
+    answer: uncertainMsg[input.language] || uncertainMsg.EN,
+    citations: [],
+    externalSources: [],
+    mode: 'GENERAL_KNOWLEDGE'
+  };
 }
