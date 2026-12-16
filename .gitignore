@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build & typecheck artifacts
+.next/
+**/.next/
+dist/
+**/dist/
+*.tsbuildinfo
+
+# Environment & secrets (use .env.example instead)
+.env
+**/.env
+.env.local
+**/.env.local
+.env.*.local
+DEV_CREDENTIALS.md
+
+# Uploaded files & generated certificate storage
+backend/uploads/
+backend/storage/
+uploads/
+storage/
+
+# Logs & OS files
+npm-debug.log*
+.DS_Store

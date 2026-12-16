@@ -1,0 +1,707 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleType {
+  STUDENT
+  TRAINER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum LanguageCode {
+  EN
+  OM
+  AM
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  COMPLETED
+  DROPPED
+}
+
+enum ModuleProgressStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum CertificateRequestStatus {
+  NOT_ELIGIBLE
+  ELIGIBLE
+  PENDING_VERIFICATION
+  APPROVED
+  REJECTED
+  CERTIFICATE_ISSUED
+}
+
+enum CertificateStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum QrCodeType {
+  STUDENT_IDENTITY
+  CERTIFICATE_VERIFICATION
+}
+
+enum AIMessageRole {
+  USER
+  ASSISTANT
+}
+
+enum AssignmentStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum SessionStatus {
+  SCHEDULED
+  ACTIVE
+  CLOSED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  code        RoleType         @unique
+  name        String
+  description String?
+  isSystem    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  users       User[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id               String            @id @default(cuid())
+  code             String            @unique
+  name             String
+  description      String?
+  category         String            @default("GENERAL")
+  createdAt        DateTime          @default(now())
+  rolePermissions  RolePermission[]
+  adminPermissions AdminPermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String     @id @default(cuid())
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id                 String               @id @default(cuid())
+  email              String               @unique
+  passwordHash       String
+  fullName           String
+  phone              String?
+  roleId             String
+  role               Role                 @relation(fields: [roleId], references: [id])
+  isActive           Boolean              @default(true)
+  lastLoginAt        DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  studentProfile     StudentProfile?
+  trainerProfile     TrainerProfile?
+  adminProfile       AdminProfile?        @relation("AdminUser")
+  createdAdmins      AdminProfile[]       @relation("CreatedBySuperAdmin")
+  superAdminProfile  SuperAdminProfile?
+  languagePreference LanguagePreference?
+  notifications      Notification[]
+  aiConversations    AIConversation[]
+  passwordResets     PasswordResetToken[]
+  auditLogs          AuditLog[]
+  uploadedModules    LearningModule[]
+  uploadedFiles      ModuleFile[]
+  reviewedRequests   CertificateRequest[] @relation("ReviewedRequests")
+  issuedCertificates Certificate[]        @relation("IssuedCertificates")
+  generatedQrCodes   QrCodeRecord[]       @relation("GeneratedQrCodes")
+  assignedTrainers   TrainerAssignment[]  @relation("AssignedByAdmin")
+  createdSessions    TrainingSession[]    @relation("CreatedSessions")
+  correctedAttendances AttendanceRecord[] @relation("CorrectedAttendances")
+
+  @@index([roleId])
+  @@index([isActive])
+  @@map("users")
+}
+
+model StudentProfile {
+  id                  String               @id @default(cuid())
+  userId              String               @unique
+  user                User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studentCode         String               @unique
+  cohortName          String?
+  bio                 String?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  enrollments         StudentEnrollment[]
+  moduleProgress      LearningProgress[]
+  trainerAssignments  TrainerAssignment[]
+  certificateRequests CertificateRequest[]
+  certificates        Certificate[]
+  qrCodes             QrCodeRecord[]
+  attendanceRecords   AttendanceRecord[]
+
+  @@index([studentCode])
+  @@map("students")
+}
+
+model TrainerProfile {
+  id                 String              @id @default(cuid())
+  userId             String              @unique
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  experienceYears    Int                 @default(0)
+  specialization     String
+  bio                String
+  isAvailable        Boolean             @default(true)
+  maxWorkload        Int                 @default(10)
+  profileApproved    Boolean             @default(true)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  skills             TrainerSkill[]
+  assignments        TrainerAssignment[]
+  trainingSessions   TrainingSession[]
+
+  @@index([isAvailable])
+  @@map("trainers")
+}
+
+model AdminProfile {
+  id                    String            @id @default(cuid())
+  userId                String            @unique
+  user                  User              @relation("AdminUser", fields: [userId], references: [id], onDelete: Cascade)
+  department            String            @default("Training Operations")
+  createdBySuperAdminId String?
+  createdBySuperAdmin   User?             @relation("CreatedBySuperAdmin", fields: [createdBySuperAdminId], references: [id], onDelete: SetNull)
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  permissions           AdminPermission[]
+
+  @@map("admins")
+}
+
+model AdminPermission {
+  id           String       @id @default(cuid())
+  adminId      String
+  permissionId String
+  grantedAt    DateTime     @default(now())
+  admin        AdminProfile @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  permission   Permission   @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([adminId, permissionId])
+  @@map("admin_permissions")
+}
+
+model SuperAdminProfile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String   @default("Chief System Administrator")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("super_admins")
+}
+
+model SkillCategory {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  skills      Skill[]
+
+  @@map("skill_categories")
+}
+
+model Skill {
+  id                   String                @id @default(cuid())
+  categoryId           String
+  category             SkillCategory         @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  name                 String
+  slug                 String                @unique
+  createdAt            DateTime              @default(now())
+
+  trainerSkills        TrainerSkill[]
+  courseRequiredSkills CourseRequiredSkill[]
+
+  @@index([categoryId])
+  @@map("skills")
+}
+
+model TrainerSkill {
+  id               String         @id @default(cuid())
+  trainerId        String
+  skillId          String
+  proficiencyLevel String         @default("INTERMEDIATE")
+  yearsUsed        Int            @default(1)
+  isApproved       Boolean        @default(true)
+  trainer          TrainerProfile @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  skill            Skill          @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([trainerId, skillId])
+  @@index([skillId])
+  @@map("trainer_skills")
+}
+
+model Course {
+  id                  String                @id @default(cuid())
+  code                String                @unique
+  title               String
+  description         String
+  durationHours       Int                   @default(40)
+  passingScorePct     Int                   @default(70)
+  minModulesRequired  Int                   @default(1)
+  isPublished         Boolean               @default(true)
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  requiredSkills      CourseRequiredSkill[]
+  modules             LearningModule[]
+  enrollments         StudentEnrollment[]
+  assignments         TrainerAssignment[]
+  certificateRequests CertificateRequest[]
+  certificates        Certificate[]
+  aiConversations     AIConversation[]
+  trainingSessions    TrainingSession[]
+
+  @@index([isPublished])
+  @@map("courses")
+}
+
+model CourseRequiredSkill {
+  id       String @id @default(cuid())
+  courseId String
+  skillId  String
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  skill    Skill  @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, skillId])
+  @@map("course_required_skills")
+}
+
+model LearningModule {
+  id              String             @id @default(cuid())
+  courseId        String
+  course          Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title           String
+  summary         String
+  contentMarkdown String
+  orderIndex      Int                @default(1)
+  estimatedMins   Int                @default(45)
+  isPublished     Boolean            @default(true)
+  uploadedById    String?
+  uploadedBy      User?              @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  files            ModuleFile[]
+  chunks           ModuleChunk[]
+  progressRecords  LearningProgress[]
+  trainingSessions TrainingSession[]
+  embeddings       DocumentEmbedding[]
+
+  @@index([courseId, orderIndex])
+  @@map("learning_modules")
+}
+
+model ModuleFile {
+  id            String         @id @default(cuid())
+  moduleId      String
+  module        LearningModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  originalName  String
+  storedName    String         @unique
+  filePath      String
+  mimeType      String
+  sizeBytes     Int
+  extractedText String?
+  uploadedById  String?
+  uploadedBy    User?          @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime       @default(now())
+
+  chunks        ModuleChunk[]
+
+  @@index([moduleId])
+  @@map("module_files")
+}
+
+model ModuleChunk {
+  id            String         @id @default(cuid())
+  moduleId      String
+  module        LearningModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  fileId        String?
+  file          ModuleFile?    @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  chunkIndex    Int
+  content       String
+  keywords      String
+  tokenEstimate Int                 @default(100)
+  createdAt     DateTime            @default(now())
+  embedding     DocumentEmbedding?
+
+  @@index([moduleId])
+  @@map("module_chunks")
+}
+
+model StudentEnrollment {
+  id                 String              @id @default(cuid())
+  studentId          String
+  courseId           String
+  status             EnrollmentStatus    @default(ACTIVE)
+  overallProgressPct Int                 @default(0)
+  enrolledAt         DateTime            @default(now())
+  completedAt        DateTime?
+
+  student            StudentProfile      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course             Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  moduleProgress     LearningProgress[]
+  certificateRequest CertificateRequest?
+
+  @@unique([studentId, courseId])
+  @@index([courseId])
+  @@map("student_enrollments")
+}
+
+model TrainerAssignment {
+  id            String           @id @default(cuid())
+  courseId      String
+  trainerId     String
+  studentId     String?
+  assignedById  String?
+  matchScorePct Int              @default(0)
+  status        AssignmentStatus @default(ACTIVE)
+  notes         String?
+  assignedAt    DateTime         @default(now())
+
+  course        Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  trainer       TrainerProfile   @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  student       StudentProfile?  @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  assignedBy    User?            @relation("AssignedByAdmin", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([courseId, trainerId])
+  @@index([studentId])
+  @@map("trainer_assignments")
+}
+
+model LearningProgress {
+  id               String               @id @default(cuid())
+  enrollmentId     String
+  studentId        String
+  moduleId         String
+  status           ModuleProgressStatus @default(NOT_STARTED)
+  progressPct      Int                  @default(0)
+  timeSpentMinutes Int                  @default(0)
+  completedAt      DateTime?
+  lastAccessedAt   DateTime             @default(now())
+
+  enrollment       StudentEnrollment    @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  student          StudentProfile       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  module           LearningModule       @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, moduleId])
+  @@index([enrollmentId])
+  @@map("learning_progress")
+}
+
+model CertificateRequest {
+  id                  String                   @id @default(cuid())
+  enrollmentId        String                   @unique
+  studentId           String
+  courseId            String
+  status              CertificateRequestStatus @default(NOT_ELIGIBLE)
+  eligibilitySnapshot Json?
+  requestedAt         DateTime?
+  reviewedById        String?
+  reviewedAt          DateTime?
+  rejectionReason     String?
+  notes               String?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  enrollment          StudentEnrollment        @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  student             StudentProfile           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course              Course                   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  reviewedBy          User?                    @relation("ReviewedRequests", fields: [reviewedById], references: [id], onDelete: SetNull)
+  certificate         Certificate?
+
+  @@index([status])
+  @@index([studentId])
+  @@map("certificate_requests")
+}
+
+model CertificateTemplate {
+  id           String        @id @default(cuid())
+  name         String        @unique
+  headerTitle  String        @default("CERTIFICATE OF COMPLETION")
+  subtitle     String        @default("This certifies that the student below has successfully completed the training program.")
+  signerName   String        @default("Dr. Michael Tesfaye")
+  signerTitle  String        @default("Director of Academic & Technical Verification")
+  accentColor  String        @default("#2563EB")
+  footerText   String        @default("Verified via SmartLMS Official Cryptographic QR Registry")
+  isActive     Boolean       @default(true)
+  updatedAt    DateTime      @updatedAt
+  certificates Certificate[]
+
+  @@map("certificate_templates")
+}
+
+model Certificate {
+  id                String              @id @default(cuid())
+  certificateNumber String              @unique
+  requestId         String              @unique
+  studentId         String
+  courseId          String
+  templateId        String
+  issuedById        String?
+  pdfPath           String
+  status            CertificateStatus   @default(ACTIVE)
+  revokedReason     String?
+  revokedAt         DateTime?
+  issuedAt          DateTime            @default(now())
+
+  request           CertificateRequest  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  student           StudentProfile      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course            Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  template          CertificateTemplate @relation(fields: [templateId], references: [id])
+  issuedBy          User?               @relation("IssuedCertificates", fields: [issuedById], references: [id], onDelete: SetNull)
+  qrCode            QrCodeRecord?
+
+  @@index([studentId])
+  @@index([certificateNumber])
+  @@map("certificates")
+}
+
+model QrCodeRecord {
+  id               String          @id @default(cuid())
+  token            String          @unique
+  type             QrCodeType
+  studentId        String
+  certificateId    String?         @unique
+  payloadUrl       String
+  isActive         Boolean         @default(true)
+  regeneratedCount Int             @default(0)
+  generatedById    String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  student          StudentProfile  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  certificate      Certificate?    @relation(fields: [certificateId], references: [id], onDelete: Cascade)
+  generatedBy      User?           @relation("GeneratedQrCodes", fields: [generatedById], references: [id], onDelete: SetNull)
+
+  @@index([studentId])
+  @@index([token])
+  @@map("qr_codes")
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  type      String    @default("INFO")
+  metadata  Json?
+  isRead    Boolean   @default(false)
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model AIConversation {
+  id        String       @id @default(cuid())
+  userId    String
+  courseId  String?
+  title     String
+  language  LanguageCode @default(EN)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course    Course?      @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  messages  AIMessage[]
+
+  @@index([userId])
+  @@map("ai_conversations")
+}
+
+model AIMessage {
+  id             String         @id @default(cuid())
+  conversationId String
+  role           AIMessageRole
+  content        String
+  citations      Json?
+  mode           String         @default("LOCAL_RAG")
+  createdAt      DateTime       @default(now())
+
+  conversation   AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@map("ai_messages")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String?
+  ipAddress  String?
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model LanguagePreference {
+  id        String       @id @default(cuid())
+  userId    String       @unique
+  language  LanguageCode @default(EN)
+  updatedAt DateTime     @updatedAt
+
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("language_preferences")
+}
+
+model SystemSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       Json
+  description String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("system_settings")
+}
+
+model DocumentEmbedding {
+  id         String         @id @default(cuid())
+  chunkId    String         @unique
+  moduleId   String
+  vector     Float[]
+  dimensions Int            @default(256)
+  modelName  String         @default("local-tfidf-256")
+  createdAt  DateTime       @default(now())
+
+  chunk      ModuleChunk    @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+  module     LearningModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@index([moduleId])
+  @@map("document_embeddings")
+}
+
+model TrainingSession {
+  id              String             @id @default(cuid())
+  courseId        String
+  moduleId        String?
+  trainerId       String
+  createdById     String?
+  title           String
+  description     String?
+  sessionDate     DateTime
+  startTime       DateTime
+  endTime         DateTime
+  gracePeriodMins Int                @default(15)
+  status          SessionStatus      @default(ACTIVE)
+  closedAt        DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  course          Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  module          LearningModule?    @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  trainer         TrainerProfile     @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  createdBy       User?              @relation("CreatedSessions", fields: [createdById], references: [id], onDelete: SetNull)
+  qrToken         SessionQrToken?
+  attendance      AttendanceRecord[]
+
+  @@index([courseId, startTime])
+  @@index([trainerId])
+  @@index([status])
+  @@map("training_sessions")
+}
+
+model SessionQrToken {
+  id        String          @id @default(cuid())
+  sessionId String          @unique
+  token     String          @unique
+  payload   String
+  isActive  Boolean         @default(true)
+  expiresAt DateTime
+  createdAt DateTime        @default(now())
+
+  session   TrainingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+  @@map("session_qr_tokens")
+}
+
+model AttendanceRecord {
+  id                String           @id @default(cuid())
+  sessionId         String
+  studentId         String
+  status            AttendanceStatus
+  scannedAt         DateTime?
+  qrTokenUsed       String?
+  ipAddress         String?
+  markedByAdminId   String?
+  correctionReason  String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  session           TrainingSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student           StudentProfile   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  markedByAdmin     User?            @relation("CorrectedAttendances", fields: [markedByAdminId], references: [id], onDelete: SetNull)
+
+  @@unique([sessionId, studentId])
+  @@index([studentId, status])
+  @@index([sessionId, status])
+  @@map("attendance_records")
+}

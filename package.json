@@ -1,0 +1,13 @@
+{
+  "name": "smart-lms-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:student": "npm --prefix student-frontend run dev",
+    "dev:management": "npm --prefix management-frontend run dev",
+    "typecheck": "npm --prefix backend run typecheck && npm --prefix student-frontend run typecheck && npm --prefix management-frontend run typecheck",
+    "test:backend": "npm --prefix backend test",
+    "build": "npm --prefix backend run build && npm --prefix student-frontend run build && npm --prefix management-frontend run build"
+  }
+}
