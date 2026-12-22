@@ -16,6 +16,9 @@ aiRouter.use(requireRoles('STUDENT', 'ADMIN', 'SUPER_ADMIN'));
 const chatSchema = z.object({
   conversationId: z.string().optional(),
   courseId: z.string().optional(),
+  lessonId: z.string().optional(),
+  studentCode: z.string().max(12000).optional(),
+  hintMode: z.boolean().optional(),
   message: z.string().trim().min(1, 'Message cannot be empty').max(3000),
   language: z.enum(['EN', 'OM', 'AM']).optional()
 });
@@ -142,11 +145,31 @@ aiRouter.post('/chat', validateBody(chatSchema), async (req: Request, res: Respo
       });
     }
 
+    let lessonContext: { title: string; overview: string; explanationMarkdown: string; challengePrompt?: string | null; courseId: string } | null = null;
+    if (req.body.lessonId) {
+      const lesson = await prisma.lesson.findUnique({
+        where: { id: req.body.lessonId },
+        include: { module: true }
+      });
+      if (lesson) {
+        lessonContext = {
+          title: lesson.title,
+          overview: lesson.overview,
+          explanationMarkdown: lesson.explanationMarkdown,
+          challengePrompt: lesson.challengePrompt,
+          courseId: lesson.module.courseId
+        };
+      }
+    }
+
     const aiResult = await generateHybridAiAnswer({
       prompt: req.body.message,
       language,
       allowedCourseIds,
-      selectedCourseId: req.body.courseId || conversation.courseId,
+      selectedCourseId: req.body.courseId || lessonContext?.courseId || conversation.courseId,
+      lessonContext,
+      studentCode: req.body.studentCode,
+      hintMode: Boolean(req.body.hintMode),
       history: conversation.messages.map((m) => ({ role: m.role, content: m.content }))
     });
 

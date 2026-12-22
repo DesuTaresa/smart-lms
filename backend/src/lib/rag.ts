@@ -528,6 +528,14 @@ export async function generateHybridAiAnswer(input: {
   language: 'EN' | 'OM' | 'AM';
   allowedCourseIds: string[];
   selectedCourseId?: string | null;
+  lessonContext?: {
+    title: string;
+    overview: string;
+    explanationMarkdown: string;
+    challengePrompt?: string | null;
+  } | null;
+  studentCode?: string;
+  hintMode?: boolean;
   history: Array<{ role: string; content: string }>;
 }): Promise<{
   answer: string;
@@ -571,6 +579,13 @@ export async function generateHybridAiAnswer(input: {
     'Whenever you draw from UPLOADED COURSE MATERIALS, explicitly label that section "[From Your Uploaded Learning Modules]".',
     'Whenever you use EXTERNAL VERIFIED SOURCES or general knowledge, label it "[General Knowledge & External Sources]" and include clickable markdown citations.',
     'If information is uncertain or cannot be verified, explicitly state your uncertainty rather than inventing facts.',
+    input.hintMode
+      ? 'IMPORTANT TUTORING RULE: The student is working on an interactive coding exercise. Give a helpful Socratic hint, explain any syntax/logic errors in their code, and guide them step by step WITHOUT giving away the entire final answer.'
+      : '',
+    input.lessonContext
+      ? `\nCURRENT LESSON CONTEXT:\nTitle: ${input.lessonContext.title}\nOverview: ${input.lessonContext.overview}\nChallenge: ${input.lessonContext.challengePrompt || 'None'}\nContent:\n${input.lessonContext.explanationMarkdown.slice(0, 2000)}`
+      : '',
+    input.studentCode ? `\nSTUDENT CURRENT CODE:\n${input.studentCode.slice(0, 2000)}` : '',
     '',
     'UPLOADED COURSE MATERIALS CONTEXT:',
     moduleContext,
@@ -592,6 +607,32 @@ export async function generateHybridAiAnswer(input: {
 
   // 4. Intelligent Offline / External-Search Fallback Agent
   const sections: string[] = [];
+
+  if (input.lessonContext) {
+    if (input.hintMode || /(hint|error|debug|help me|why)/i.test(input.prompt)) {
+      const hintParts = [
+        `**[In-Lesson Coding Tutor — ${input.lessonContext.title}]**`,
+        `Goal: ${input.lessonContext.challengePrompt || input.lessonContext.overview}`,
+        'Hint: Review the core syntax from the lesson above and compare your code step-by-step against the expected output—try testing a small `print()` / `console.log()` check first rather than changing everything at once.'
+      ];
+      if (input.studentCode && input.studentCode.trim()) {
+        const unclosedParens =
+          (input.studentCode.match(/\(/g)?.length || 0) !== (input.studentCode.match(/\)/g)?.length || 0);
+        const unclosedBraces =
+          (input.studentCode.match(/\{/g)?.length || 0) !== (input.studentCode.match(/\}/g)?.length || 0);
+        if (unclosedParens || unclosedBraces) {
+          hintParts.push(
+            'Syntax Check Notice: Your submitted snippet appears to have mismatched parentheses `()` or curly braces `{}`—check those lines carefully.'
+          );
+        }
+      }
+      sections.push(hintParts.join('\n\n'));
+    } else {
+      sections.push(
+        `**[From Current Lesson: ${input.lessonContext.title}]**\n\n${input.lessonContext.explanationMarkdown.slice(0, 900)}`
+      );
+    }
+  }
 
   if (citations.length > 0) {
     const modLines = citations.map((c, i) => `${i + 1}. **${c.moduleTitle}** (${c.courseTitle}):\n${c.snippet}`).join('\n\n');

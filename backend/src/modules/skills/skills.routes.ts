@@ -184,6 +184,10 @@ skillsRouter.get(
 
       const trainers = await prisma.trainerProfile.findMany({
         where: {
+          user: {
+            role: { code: 'TRAINER' },
+            email: { not: 'desalegntaresa@admin.dev' }
+          },
           experienceYears: { gte: minExperience },
           ...(onlyAvailable ? { isAvailable: true } : {}),
           ...(skillId ? { skills: { some: { skillId } } } : {}),

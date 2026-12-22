@@ -30,7 +30,7 @@ export default function AdminDashboardPage() {
           <div>
             <h2 className="text-xl font-bold text-slate-900">Admin Dashboard — {user?.fullName}</h2>
             <p className="text-xs text-slate-500 mt-1">
-              Active Permissions: {user?.role === 'SUPER_ADMIN' ? 'Full System Oversight (*)' : user?.permissions.join(', ') || 'None'}
+              {user?.email} {user?.phone ? `· Phone: ${user.phone}` : ''} · Active Permissions: {user?.role === 'SUPER_ADMIN' ? 'Full System Oversight (*)' : user?.permissions.join(', ') || 'None'}
             </p>
           </div>
           {hasPermission('REVIEW_CERTIFICATES') && (

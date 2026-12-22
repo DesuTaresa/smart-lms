@@ -12,6 +12,11 @@ import { certificatesRouter, publicVerifyRouter } from './modules/certificates/c
 import { aiRouter } from './modules/ai/ai.routes';
 import { analyticsRouter } from './modules/analytics/analytics.routes';
 import { attendanceRouter } from './modules/attendance/attendance.routes';
+import { lessonsRouter } from './modules/lessons/lessons.routes';
+import { quizzesRouter } from './modules/quizzes/quizzes.routes';
+import { playgroundRouter } from './modules/playground/playground.routes';
+import { pathsRouter } from './modules/paths/paths.routes';
+import { searchRouter } from './modules/search/search.routes';
 import { docsRouter } from './modules/docs/openapi';
 import { errorHandler } from './middleware/error.middleware';
 
@@ -52,6 +57,11 @@ export function createApp() {
   app.use('/api/certificates', certificatesRouter);
   app.use('/api/verify', publicVerifyRouter);
   app.use('/api/attendance', attendanceRouter);
+  app.use('/api/lessons', lessonsRouter);
+  app.use('/api/quizzes', quizzesRouter);
+  app.use('/api/playground', playgroundRouter);
+  app.use('/api/paths', pathsRouter);
+  app.use('/api/search', searchRouter);
   app.use('/api/ai', aiRouter);
   app.use('/api/analytics', analyticsRouter);
   app.use('/api', docsRouter);

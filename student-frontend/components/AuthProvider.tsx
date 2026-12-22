@@ -23,7 +23,9 @@ interface AuthContextValue {
   user: StudentUser | null;
   loading: boolean;
   lang: LangCode;
+  theme: 'light' | 'dark';
   t: TranslationDict;
+  toggleTheme: () => void;
   setLanguage: (code: LangCode) => Promise<void>;
   refreshUser: () => Promise<void>;
   loginSuccess: (token: string, user: StudentUser) => void;
@@ -32,18 +34,34 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 const LANG_STORAGE_KEY = 'smart_lms_student_lang';
+const THEME_STORAGE_KEY = 'smart_lms_student_theme';
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<StudentUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [lang, setLang] = useState<LangCode>('EN');
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
 
   useEffect(() => {
     const saved = localStorage.getItem(LANG_STORAGE_KEY) as LangCode | null;
     if (saved === 'EN' || saved === 'OM' || saved === 'AM') {
       setLang(saved);
     }
+    const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+    if (savedTheme === 'dark') {
+      setTheme('dark');
+      document.documentElement.classList.add('dark');
+    }
   }, []);
+
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next = prev === 'light' ? 'dark' : 'light';
+      localStorage.setItem(THEME_STORAGE_KEY, next);
+      document.documentElement.classList.toggle('dark', next === 'dark');
+      return next;
+    });
+  };
 
   const refreshUser = useCallback(async () => {
     const token = getToken();
@@ -111,7 +129,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         loading,
         lang,
+        theme,
         t: translations[lang] as TranslationDict,
+        toggleTheme,
         setLanguage,
         refreshUser,
         loginSuccess,

@@ -266,10 +266,10 @@ export default function StudentLandingPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-5">
             {[
-              { step: '01', title: 'Register & Enroll', desc: 'Create your student account (@student.dev) and enroll in a web development track.' },
-              { step: '02', title: 'Study & Ask AI', desc: 'Read uploaded PDF/DOCX modules and ask our hybrid AI agent for code help & summaries.' },
-              { step: '03', title: 'Scan QR Attendance', desc: 'Scan session QR codes with your camera: <= 15 mins Present, > 15 mins Late.' },
-              { step: '04', title: 'Verified Certificate', desc: 'Complete modules, pass Admin verification, and download your QR-verifiable PDF.' }
+              { step: '01', title: 'Choose a Learning Path', desc: 'Register as a student and pick from 8 career tracks across Frontend, Backend, Python, AI & Security.' },
+              { step: '02', title: 'Study, Watch & Code', desc: 'Read structured lessons, watch tutorials, practice in the HTML/CSS/JS + Python/C/C++/Java playground, and ask our AI tutor.' },
+              { step: '03', title: 'Pass Quizzes & Live Classes', desc: 'Take automatic quizzes after every lesson, attend Jitsi live classes, and scan QR attendance.' },
+              { step: '04', title: 'Auto-Earn Verified Certificate', desc: 'Pass the final course exam to generate your verifiable PDF certificate & QR credential automatically.' }
             ].map((item) => (
               <div key={item.step} className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-2">
                 <div className="text-xs font-mono font-bold text-blue-400">STEP {item.step}</div>

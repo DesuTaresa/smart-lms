@@ -20,7 +20,10 @@ import {
   Menu,
   X,
   Briefcase,
-  Video
+  Video,
+  FileQuestion,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { useAuth, ManagementRole, homeRouteForRole } from './AuthProvider';
 import { LANGUAGE_LABELS, LangCode } from '@/lib/i18n';
@@ -39,7 +42,7 @@ export function ManagementShell({
   allowedRoles: ManagementRole[];
   children: React.ReactNode;
 }) {
-  const { user, loading, lang, setLanguage, t, hasPermission, logout } = useAuth();
+  const { user, loading, lang, theme, toggleTheme, setLanguage, t, hasPermission, logout } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -64,6 +67,7 @@ export function ManagementShell({
     { href: '/trainer', label: t.trainerDashboard, icon: Briefcase },
     { href: '/trainer/live-classes', label: t.trainerLiveClasses, icon: Video },
     { href: '/trainer/modules', label: t.trainerModules, icon: FileCode2 },
+    { href: '/admin/curriculum', label: 'Lessons, Videos & Quizzes', icon: FileQuestion },
     { href: '/trainer/attendance', label: t.trainerAttendance, icon: QrCode },
     { href: '/trainer/students', label: t.trainerStudents, icon: Users },
     { href: '/trainer/profile', label: t.trainerProfile, icon: Wrench }
@@ -73,6 +77,7 @@ export function ManagementShell({
     { href: '/admin', label: t.adminDashboard, icon: Shield },
     { href: '/admin/users', label: t.adminUsers, icon: Users, permission: 'MANAGE_STUDENTS' },
     { href: '/admin/courses', label: t.adminCourses, icon: BookOpen, permission: 'MANAGE_COURSES' },
+    { href: '/admin/curriculum', label: 'Lessons, Videos & Quizzes', icon: FileQuestion, permission: 'MANAGE_COURSES' },
     { href: '/admin/attendance', label: t.adminAttendance, icon: QrCode, permission: 'MANAGE_ATTENDANCE' },
     { href: '/admin/certificates', label: t.adminCertificates, icon: Award, permission: 'REVIEW_CERTIFICATES' },
     { href: '/admin/qr-codes', label: t.adminQrCodes, icon: QrCode, permission: 'GENERATE_QR' },
@@ -186,6 +191,13 @@ export function ManagementShell({
           </div>
 
           <div className="flex items-center gap-3">
+            <button
+              onClick={toggleTheme}
+              aria-label="Toggle dark or light theme"
+              className="p-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-700"
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
             <div className="flex items-center gap-1.5 bg-slate-100 rounded-lg px-2.5 py-1.5 border border-slate-200">
               <Globe className="h-3.5 w-3.5 text-slate-500" />
               <select

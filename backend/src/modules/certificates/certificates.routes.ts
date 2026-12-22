@@ -8,7 +8,7 @@ import { prisma } from '../../lib/prisma';
 import { AppError } from '../../lib/errors';
 import { recordAuditLog } from '../../lib/audit';
 import { generateQrSvg } from '../../lib/qr';
-import { generateCertificatePdf } from '../../lib/pdf';
+import { issueCertificateForEnrollment } from './issueHelper';
 import { authenticate } from '../../middleware/auth.middleware';
 import { requirePermission, requireRoles } from '../../middleware/rbac.middleware';
 import { validateBody } from '../../middleware/validate.middleware';
@@ -372,100 +372,15 @@ certificatesRouter.post(
         return;
       }
 
-      // APPROVE & Generate Official PDF + QR Verification Token
+      // APPROVE & Generate Official PDF + QR Verification Token via shared helper
       if (certReq.certificate) {
         return next(new AppError('Certificate has already been generated for this request.', 409, 'ALREADY_ISSUED'));
       }
 
-      const template =
-        (await prisma.certificateTemplate.findFirst({ where: { isActive: true } })) ||
-        (await prisma.certificateTemplate.create({
-          data: {
-            name: 'Default Official Template'
-          }
-        }));
-
-      const certificateNumber = `CERT-${new Date().getFullYear()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-      const qrToken = `CERT-QR-${crypto.randomBytes(10).toString('hex').toUpperCase()}`;
-      const verificationUrl = `${env.studentFrontendUrl}/verify/${qrToken}`;
-      const pdfFileName = `${certificateNumber}.pdf`;
-      const pdfPath = path.join(env.certificatesDir, pdfFileName);
-      const issueDate = new Date();
-
-      await generateCertificatePdf({
-        certificateNumber,
-        studentName: certReq.student.user.fullName,
-        studentEmail: certReq.student.user.email,
-        studentCode: certReq.student.studentCode,
-        courseTitle: certReq.course.title,
-        courseCode: certReq.course.code,
-        issueDate,
-        headerTitle: template.headerTitle,
-        subtitle: template.subtitle,
-        signerName: template.signerName,
-        signerTitle: template.signerTitle,
-        accentColor: template.accentColor,
-        footerText: template.footerText,
-        verificationUrl,
-        outputPath: pdfPath
-      });
-
-      const issued = await prisma.$transaction(async (tx) => {
-        const certificate = await tx.certificate.create({
-          data: {
-            certificateNumber,
-            requestId: certReq.id,
-            studentId: certReq.studentId,
-            courseId: certReq.courseId,
-            templateId: template.id,
-            issuedById: req.user!.id,
-            pdfPath,
-            status: 'ACTIVE',
-            issuedAt: issueDate
-          }
-        });
-
-        await tx.qrCodeRecord.create({
-          data: {
-            token: qrToken,
-            type: 'CERTIFICATE_VERIFICATION',
-            studentId: certReq.studentId,
-            certificateId: certificate.id,
-            payloadUrl: verificationUrl,
-            generatedById: req.user!.id
-          }
-        });
-
-        await tx.certificateRequest.update({
-          where: { id: certReq.id },
-          data: {
-            status: 'CERTIFICATE_ISSUED',
-            reviewedById: req.user!.id,
-            reviewedAt: issueDate,
-            rejectionReason: null
-          }
-        });
-
-        await tx.notification.create({
-          data: {
-            userId: certReq.student.userId,
-            title: 'Certificate Approved & Issued',
-            message: `Congratulations! Your certificate (${certificateNumber}) for "${certReq.course.title}" has been approved and is ready to download.`,
-            type: 'CERTIFICATE_DECISION',
-            metadata: { certificateId: certificate.id, certificateNumber }
-          }
-        });
-
-        return certificate;
-      });
-
-      await recordAuditLog({
-        actorId: req.user!.id,
-        action: 'CERTIFICATE_APPROVED_AND_ISSUED',
-        entityType: 'CERTIFICATE',
-        entityId: issued.id,
-        ipAddress: req.ip,
-        details: { certificateNumber, studentId: certReq.studentId, courseId: certReq.courseId }
+      const issued = await issueCertificateForEnrollment({
+        enrollmentId: certReq.enrollmentId,
+        issuedById: req.user!.id,
+        reasonAction: 'CERTIFICATE_APPROVED_AND_ISSUED'
       });
 
       res.json({ success: true, data: issued });

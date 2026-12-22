@@ -34,20 +34,59 @@ analyticsRouter.get('/overview', async (req: Request, res: Response, next: NextF
 
     if (role === 'STUDENT' && req.user!.studentProfileId) {
       const studentId = req.user!.studentProfileId;
-      const [enrollments, certificates, notifications] = await Promise.all([
+      const [
+        enrollments,
+        certificates,
+        notifications,
+        completedLessons,
+        quizAttempts,
+        bookmarks,
+        achievements,
+        recommendedCourses
+      ] = await Promise.all([
         prisma.studentEnrollment.findMany({
           where: { studentId },
           include: {
-            course: { select: { id: true, title: true, code: true } },
+            course: { select: { id: true, title: true, code: true, category: true, difficulty: true, languageTag: true } },
             certificateRequest: true
           }
         }),
         prisma.certificate.count({ where: { studentId, status: 'ACTIVE' } }),
-        prisma.notification.count({ where: { userId: req.user!.id, isRead: false } })
+        prisma.notification.count({ where: { userId: req.user!.id, isRead: false } }),
+        prisma.lessonProgress.count({ where: { studentId, completed: true } }),
+        prisma.quizAttempt.findMany({
+          where: { studentId },
+          include: { quiz: { select: { title: true, isFinalExam: true, course: { select: { code: true } } } } },
+          orderBy: { submittedAt: 'desc' },
+          take: 8
+        }),
+        prisma.lessonBookmark.findMany({
+          where: { studentId },
+          include: { lesson: { select: { id: true, title: true, module: { select: { courseId: true } } } } },
+          orderBy: { createdAt: 'desc' },
+          take: 6
+        }),
+        prisma.studentAchievement.findMany({
+          where: { studentId },
+          include: { achievement: true },
+          orderBy: { awardedAt: 'desc' }
+        }),
+        prisma.course.findMany({
+          where: {
+            isPublished: true,
+            enrollments: { none: { studentId } }
+          },
+          select: { id: true, code: true, title: true, category: true, difficulty: true, languageTag: true, durationHours: true },
+          take: 4
+        })
       ]);
       const avgProgress =
         enrollments.length > 0
           ? Math.round(enrollments.reduce((acc, e) => acc + e.overallProgressPct, 0) / enrollments.length)
+          : 0;
+      const avgQuizScorePct =
+        quizAttempts.length > 0
+          ? Math.round(quizAttempts.reduce((acc, a) => acc + a.scorePct, 0) / quizAttempts.length)
           : 0;
       res.json({
         success: true,
@@ -56,7 +95,13 @@ analyticsRouter.get('/overview', async (req: Request, res: Response, next: NextF
           averageProgressPct: avgProgress,
           issuedCertificates: certificates,
           unreadNotifications: notifications,
-          enrollments
+          completedLessons,
+          avgQuizScorePct,
+          enrollments,
+          quizAttempts,
+          bookmarks,
+          achievements,
+          recommendedCourses
         }
       });
       return;

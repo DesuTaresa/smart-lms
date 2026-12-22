@@ -19,9 +19,15 @@ const createCourseSchema = z.object({
   code: z.string().trim().min(2).max(30),
   title: z.string().trim().min(3).max(160),
   description: z.string().trim().min(10).max(2000),
+  overview: z.string().trim().max(3000).optional(),
+  category: z.string().trim().max(80).default('Web Development'),
+  difficulty: z.enum(['BEGINNER', 'INTERMEDIATE', 'ADVANCED']).default('BEGINNER'),
+  languageTag: z.string().trim().max(60).default('General'),
+  objectives: z.array(z.string()).optional(),
   durationHours: z.coerce.number().int().min(1).max(1000).default(40),
   passingScorePct: z.coerce.number().int().min(1).max(100).default(70),
   minModulesRequired: z.coerce.number().int().min(1).max(100).default(1),
+  certificateAutoIssue: z.boolean().default(true),
   isPublished: z.boolean().default(true),
   requiredSkillIds: z.array(z.string()).default([])
 });
@@ -57,12 +63,12 @@ coursesRouter.get('/', async (req: Request, res: Response, next: NextFunction) =
         role === 'STUDENT'
           ? { isPublished: true }
           : role === 'TRAINER'
-          ? {
+            ? {
               assignments: {
                 some: { trainerId: req.user!.trainerProfileId, status: 'ACTIVE' }
               }
             }
-          : {},
+            : {},
       include: {
         requiredSkills: { include: { skill: true } },
         modules: {
@@ -83,17 +89,17 @@ coursesRouter.get('/', async (req: Request, res: Response, next: NextFunction) =
         },
         ...(role === 'STUDENT' && req.user!.studentProfileId
           ? {
-              enrollments: {
-                where: { studentId: req.user!.studentProfileId },
-                include: {
-                  moduleProgress: true,
-                  certificateRequest: true
-                }
+            enrollments: {
+              where: { studentId: req.user!.studentProfileId },
+              include: {
+                moduleProgress: true,
+                certificateRequest: true
               }
             }
+          }
           : {
-              _count: { select: { enrollments: true, modules: true } }
-            })
+            _count: { select: { enrollments: true, modules: true } }
+          })
       },
       orderBy: { createdAt: 'asc' }
     });
@@ -117,9 +123,15 @@ coursesRouter.post(
             code: req.body.code.toUpperCase(),
             title: req.body.title,
             description: req.body.description,
+            overview: req.body.overview || req.body.description,
+            category: req.body.category,
+            difficulty: req.body.difficulty,
+            languageTag: req.body.languageTag,
+            objectives: req.body.objectives || undefined,
             durationHours: req.body.durationHours,
             passingScorePct: req.body.passingScorePct,
             minModulesRequired: req.body.minModulesRequired,
+            certificateAutoIssue: req.body.certificateAutoIssue ?? true,
             isPublished: req.body.isPublished
           }
         });

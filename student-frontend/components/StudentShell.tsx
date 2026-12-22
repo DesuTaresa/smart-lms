@@ -6,6 +6,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
   BookOpen,
+  Compass,
+  Code2,
   Video,
   Bot,
   Award,
@@ -17,13 +19,15 @@ import {
   Menu,
   X,
   Globe,
-  GraduationCap
+  GraduationCap,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { useAuth } from './AuthProvider';
 import { LANGUAGE_LABELS, LangCode } from '@/lib/i18n';
 
 export function StudentShell({ children }: { children: React.ReactNode }) {
-  const { user, loading, lang, setLanguage, t, logout } = useAuth();
+  const { user, loading, lang, theme, toggleTheme, setLanguage, t, logout } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -36,15 +40,17 @@ export function StudentShell({ children }: { children: React.ReactNode }) {
 
   if (loading || !user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="text-sm font-medium text-slate-500">Loading SmartLMS Student Portal...</div>
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+        <div className="text-sm font-medium text-slate-500 dark:text-slate-400">Loading SmartLMS Student Portal...</div>
       </div>
     );
   }
 
   const navItems = [
     { href: '/dashboard', label: t.dashboard, icon: LayoutDashboard },
-    { href: '/modules', label: t.modules, icon: BookOpen },
+    { href: '/courses', label: t.coursesCatalog, icon: BookOpen },
+    { href: '/paths', label: t.learningPaths, icon: Compass },
+    { href: '/playground', label: t.playground, icon: Code2 },
     { href: '/live-classes', label: t.liveClasses, icon: Video },
     { href: '/attendance', label: t.attendance, icon: Camera },
     { href: '/assistant', label: t.assistant, icon: Bot },
@@ -60,7 +66,7 @@ export function StudentShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
+    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 dark:text-slate-100">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col bg-slate-900 text-white no-print">
         <div className="p-5 flex items-center gap-3 border-b border-slate-800">
@@ -73,7 +79,7 @@ export function StudentShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href || pathname.startsWith(item.href + '/');
@@ -117,10 +123,10 @@ export function StudentShell({ children }: { children: React.ReactNode }) {
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-1">
+            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
               {navItems.map((item) => {
                 const Icon = item.icon;
-                const active = pathname === item.href;
+                const active = pathname === item.href || pathname.startsWith(item.href + '/');
                 return (
                   <Link
                     key={item.href}
@@ -142,29 +148,36 @@ export function StudentShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between no-print">
+        <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 h-16 flex items-center justify-between no-print">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-700"
+              className="lg:hidden p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
               aria-label="Open menu"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <h1 className="text-sm sm:text-base font-semibold text-slate-800 truncate">{t.portalName}</h1>
+            <h1 className="text-sm sm:text-base font-semibold text-slate-800 dark:text-slate-100 truncate">{t.portalName}</h1>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <div className="flex items-center gap-1.5 bg-slate-100 rounded-lg px-2.5 py-1.5 border border-slate-200">
-              <Globe className="h-3.5 w-3.5 text-slate-500" />
+            <button
+              onClick={toggleTheme}
+              aria-label="Toggle dark or light theme"
+              className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-amber-300"
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 rounded-lg px-2.5 py-1.5 border border-slate-200 dark:border-slate-700">
+              <Globe className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
               <select
                 value={lang}
                 onChange={(e) => setLanguage(e.target.value as LangCode)}
-                className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none"
+                className="bg-transparent text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none"
                 aria-label="Language switcher"
               >
                 {(['EN', 'OM', 'AM'] as LangCode[]).map((code) => (
-                  <option key={code} value={code}>
+                  <option key={code} value={code} className="text-slate-900">
                     {LANGUAGE_LABELS[code]}
                   </option>
                 ))}
@@ -172,7 +185,7 @@ export function StudentShell({ children }: { children: React.ReactNode }) {
             </div>
             <button
               onClick={handleLogout}
-              className="lg:hidden px-2.5 py-1.5 rounded-lg bg-slate-100 text-xs font-medium text-slate-700"
+              className="lg:hidden px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
             >
               {t.signOut}
             </button>
