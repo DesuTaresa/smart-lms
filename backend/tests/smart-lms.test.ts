@@ -36,6 +36,17 @@ import {
   requirePermission,
   requireRoles,
 } from "../src/middleware/rbac.middleware";
+import { COURSE_CATALOG } from "../prisma/curriculum-catalog";
+import { COURSE_PROJECTS } from "../prisma/project-catalog";
+import { buildRichLessonContent } from "../prisma/lesson-content-builder";
+import { evaluateCertificateConditions } from "../src/modules/certificates/issueHelper";
+import { validateProjectUpload } from "../src/modules/projects/projects.routes";
+import {
+  buildVerifiedVideoRecommendations,
+  explainLessonWithAi,
+  generatePracticeQuestions,
+  gradePracticeQuestions,
+} from "../src/lib/aiTutor";
 
 test("Strict role email validation enforces exact domain per role", () => {
   assert.equal(isValidRoleEmail("abebegeta@student.dev", "STUDENT"), true);
@@ -386,4 +397,199 @@ test("Automatic quiz grader evaluates MC, True/False, Fill-Blank, and Code Chall
     graded.feedback.every((f) => f.isCorrect),
     true,
   );
+});
+
+test("All 20 courses have 17-part structured lessons and 20 bespoke 10-field practical projects", () => {
+  assert.equal(COURSE_CATALOG.length, 20);
+  assert.equal(COURSE_PROJECTS.length, 20);
+
+  for (const course of COURSE_CATALOG) {
+    assert.ok(course.lessonTopics.length >= 3, `${course.code} should have 3+ lessons`);
+    for (let i = 0; i < course.lessonTopics.length; i++) {
+      const rich = buildRichLessonContent(course, course.lessonTopics[i], i);
+      assert.ok(rich.structured.introduction.length > 40);
+      assert.ok(rich.structured.objectives.length >= 3);
+      assert.ok(rich.structured.background.length > 40);
+      assert.ok(rich.structured.detailedExplanation.whatItIs.length > 20);
+      assert.ok(rich.structured.detailedExplanation.whyItMatters.length > 20);
+      assert.ok(rich.structured.detailedExplanation.howItWorks.length > 20);
+      assert.ok(rich.structured.detailedExplanation.whereItIsUsed.length > 20);
+      assert.ok(rich.structured.stepByStep.length >= 4);
+      assert.ok(rich.structured.terminology.length >= 3);
+      assert.ok(rich.structured.practicalExamples.length >= 2);
+      assert.ok(rich.structured.codeWalkthroughs.length >= 1);
+      assert.ok(rich.structured.codeWalkthroughs[0].lineByLine.length >= 2);
+      assert.ok(rich.structured.realWorldApps.length >= 3);
+      assert.ok(rich.structured.commonMistakes.length >= 3);
+      assert.ok(rich.structured.bestPractices.length >= 3);
+      assert.ok(rich.structured.exercises.length >= 2);
+      assert.ok(rich.structured.summaryTakeaways.length >= 3);
+      assert.equal(rich.structured.practiceQuestions.length, 4);
+      assert.ok(rich.markdown.includes("Introduction"));
+    }
+
+    const proj = COURSE_PROJECTS.find((p) => p.courseCode === course.code);
+    assert.ok(proj, `Missing final project for ${course.code}`);
+    assert.ok(proj!.title.length > 5);
+    assert.ok(proj!.description.length > 20);
+    assert.ok(proj!.objectives.length >= 2);
+    assert.ok(proj!.requiredFeatures.length >= 3);
+    assert.ok(proj!.technicalRequirements.length >= 2);
+    assert.ok(proj!.stepByStepInstructions.length >= 4);
+    assert.ok(proj!.expectedResult.length > 15);
+    assert.ok(proj!.submissionInstructions.length > 15);
+    const totalWeight = proj!.evaluationCriteria.reduce((acc, c) => acc + c.weightPct, 0);
+    assert.equal(totalWeight, 100, `Rubric weights must equal 100% for ${course.code}`);
+  }
+});
+
+test("6-condition certificate eligibility gate blocks premature certificates until practical project is APPROVED", () => {
+  // Completed lessons, quizzes & final exam, but project NOT yet assigned/approved
+  const withoutProject = evaluateCertificateConditions({
+    certificateAutoIssue: true,
+    lessonsCompleted: 3,
+    lessonsTotal: 3,
+    lessonQuizzesPassed: 3,
+    lessonQuizzesTotal: 3,
+    requireFinalExamForCertificate: true,
+    finalExamPassed: true,
+    requireProjectForCertificate: true,
+    projectExists: true,
+    projectAssigned: false,
+    projectSubmitted: false,
+    projectApproved: false,
+  });
+  assert.equal(withoutProject.readyForProjectAssignment, true);
+  assert.equal(withoutProject.eligibleForCertificate, false);
+
+  // Submitted, awaiting Trainer/Admin review -> MUST NOT issue certificate
+  const awaitingApproval = evaluateCertificateConditions({
+    certificateAutoIssue: true,
+    lessonsCompleted: 3,
+    lessonsTotal: 3,
+    lessonQuizzesPassed: 3,
+    lessonQuizzesTotal: 3,
+    requireFinalExamForCertificate: true,
+    finalExamPassed: true,
+    requireProjectForCertificate: true,
+    projectExists: true,
+    projectAssigned: true,
+    projectSubmitted: true,
+    projectApproved: false,
+    projectStatus: "SUBMITTED",
+  });
+  assert.equal(awaitingApproval.eligibleForCertificate, false);
+  assert.ok(awaitingApproval.missingRequirements.some((m) => m.includes("approval")));
+
+  // All 6 conditions satisfied with APPROVED project -> Eligible!
+  const approved = evaluateCertificateConditions({
+    certificateAutoIssue: true,
+    lessonsCompleted: 3,
+    lessonsTotal: 3,
+    lessonQuizzesPassed: 3,
+    lessonQuizzesTotal: 3,
+    requireFinalExamForCertificate: true,
+    finalExamPassed: true,
+    requireProjectForCertificate: true,
+    projectExists: true,
+    projectAssigned: true,
+    projectSubmitted: true,
+    projectApproved: true,
+    projectStatus: "APPROVED",
+  });
+  assert.equal(approved.eligibleForCertificate, true);
+  assert.equal(approved.missingRequirements.length, 0);
+
+  // Course with project disabled -> eligible after lessons + quizzes + final exam
+  const projectOptional = evaluateCertificateConditions({
+    certificateAutoIssue: true,
+    lessonsCompleted: 3,
+    lessonsTotal: 3,
+    lessonQuizzesPassed: 3,
+    lessonQuizzesTotal: 3,
+    requireFinalExamForCertificate: true,
+    finalExamPassed: true,
+    requireProjectForCertificate: false,
+    projectExists: true,
+    projectAssigned: false,
+    projectSubmitted: false,
+    projectApproved: false,
+  });
+  assert.equal(projectOptional.eligibleForCertificate, true);
+});
+
+test("Project file upload validation enforces strict extension allowlist and 15MB limit", () => {
+  assert.equal(validateProjectUpload("portfolio.zip", 1024).valid, true);
+  assert.equal(validateProjectUpload("report.pdf", 2048).valid, true);
+  assert.equal(validateProjectUpload("screen.png", 512).valid, true);
+  assert.equal(validateProjectUpload("main.py", 120).valid, true);
+  assert.equal(validateProjectUpload("malware.exe", 1024).valid, false);
+  assert.equal(validateProjectUpload("script.sh", 1024).valid, false);
+  assert.equal(validateProjectUpload("empty.zip", 0).valid, false);
+  assert.equal(validateProjectUpload("huge.zip", 16 * 1024 * 1024).valid, false);
+});
+
+test("AI lesson explainer, practice generator/sandbox grader, and verified video recommendations", async () => {
+  const pyCourse = COURSE_CATALOG.find((c) => c.code === "PY-105")!;
+  const rich = buildRichLessonContent(pyCourse, pyCourse.lessonTopics[0], 0);
+  const lessonObj = {
+    id: "les_py_1",
+    title: pyCourse.lessonTopics[0].title,
+    overview: pyCourse.lessonTopics[0].summary,
+    explanationMarkdown: rich.markdown,
+    challengePrompt: "Print 25",
+    challengeLanguage: "python",
+    challengeTestsJson: { expectedOutputContains: "25" },
+    structuredContent: rich.structured,
+  };
+
+  const simpler = await explainLessonWithAi({
+    lesson: lessonObj,
+    courseTitle: pyCourse.title,
+    languageTag: "Python",
+    mode: "simpler",
+    language: "EN",
+  });
+  assert.ok(simpler.explanation.includes("Simple Explanation"));
+
+  const compared = await explainLessonWithAi({
+    lesson: lessonObj,
+    courseTitle: pyCourse.title,
+    languageTag: "Python",
+    mode: "compare",
+    compareWith: "JavaScript",
+    language: "EN",
+  });
+  assert.ok(compared.explanation.includes("JavaScript"));
+
+  const practice = await generatePracticeQuestions({
+    courseTitle: pyCourse.title,
+    courseCode: pyCourse.code,
+    languageTag: "Python",
+    lesson: lessonObj,
+    difficulty: "MEDIUM",
+    count: 5,
+  });
+  assert.equal(practice.length, 5);
+  assert.equal(practice[4].type, "CODE_CHALLENGE");
+
+  const graded = await gradePracticeQuestions(practice, {
+    "pq-1": practice[0].correctAnswer,
+    "pq-2": "True",
+    "pq-3": "PY-105",
+    "pq-4": practice[3].correctAnswer,
+    "pq-5": "print(5 * 5)",
+  });
+  assert.equal(graded.scorePct, 100);
+  assert.ok(graded.feedback[4].sandboxOutput?.includes("25"));
+
+  const recs = buildVerifiedVideoRecommendations({
+    lessonTitle: "Python Loops",
+    courseTitle: pyCourse.title,
+    languageTag: "Python",
+    existingDocsUrl: pyCourse.docsUrl,
+    existingEmbedUrl: pyCourse.embedUrl,
+  });
+  assert.ok(recs.some((r) => r.type === "OFFICIAL_DOCS" && r.url.includes("python.org")));
+  assert.ok(recs.some((r) => r.type === "VERIFIED_SEARCH_LINK"));
 });

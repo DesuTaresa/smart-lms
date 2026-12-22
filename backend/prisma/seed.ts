@@ -1,6 +1,8 @@
-import { PrismaClient, RoleType, LanguageCode } from '@prisma/client';
+import { Prisma, PrismaClient, RoleType, LanguageCode } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { ACHIEVEMENTS, COURSE_CATALOG, LEARNING_PATHS } from './curriculum-catalog';
+import { COURSE_PROJECTS } from './project-catalog';
+import { buildRichLessonContent, getVideoSourceMeta } from './lesson-content-builder';
 
 const prisma = new PrismaClient();
 
@@ -222,8 +224,11 @@ async function main() {
         prerequisites: item.prerequisites,
         durationHours: item.durationHours,
         passingScorePct: 70,
+        minQuizScorePct: 70,
         minModulesRequired: 1,
         certificateAutoIssue: true,
+        requireProjectForCertificate: true,
+        requireFinalExamForCertificate: true,
         isPublished: true
       },
       create: {
@@ -238,12 +243,56 @@ async function main() {
         prerequisites: item.prerequisites,
         durationHours: item.durationHours,
         passingScorePct: 70,
+        minQuizScorePct: 70,
         minModulesRequired: 1,
         certificateAutoIssue: true,
+        requireProjectForCertificate: true,
+        requireFinalExamForCertificate: true,
         isPublished: true
       }
     });
     courseByCode[item.code] = course.id;
+
+    // Seed or update tailored Practical Final Project for this course
+    const projectSpec = COURSE_PROJECTS.find((p) => p.courseCode === item.code);
+    if (projectSpec) {
+      await prisma.courseProject.upsert({
+        where: { courseId: course.id },
+        update: {
+          title: projectSpec.title,
+          description: projectSpec.description,
+          objectives: projectSpec.objectives as Prisma.InputJsonValue,
+          requiredFeatures: projectSpec.requiredFeatures as Prisma.InputJsonValue,
+          technicalRequirements: projectSpec.technicalRequirements as Prisma.InputJsonValue,
+          stepByStepInstructions: projectSpec.stepByStepInstructions as Prisma.InputJsonValue,
+          expectedResult: projectSpec.expectedResult,
+          evaluationCriteria: projectSpec.evaluationCriteria as unknown as Prisma.InputJsonValue,
+          deadlineDays: projectSpec.deadlineDays,
+          submissionInstructions: projectSpec.submissionInstructions,
+          autoTestConfig: (projectSpec.autoTestConfig || undefined) as Prisma.InputJsonValue | undefined,
+          passingScorePct: projectSpec.passingScorePct,
+          requiresHumanReview: projectSpec.requiresHumanReview,
+          isPublished: true
+        },
+        create: {
+          courseId: course.id,
+          title: projectSpec.title,
+          description: projectSpec.description,
+          objectives: projectSpec.objectives as Prisma.InputJsonValue,
+          requiredFeatures: projectSpec.requiredFeatures as Prisma.InputJsonValue,
+          technicalRequirements: projectSpec.technicalRequirements as Prisma.InputJsonValue,
+          stepByStepInstructions: projectSpec.stepByStepInstructions as Prisma.InputJsonValue,
+          expectedResult: projectSpec.expectedResult,
+          evaluationCriteria: projectSpec.evaluationCriteria as unknown as Prisma.InputJsonValue,
+          deadlineDays: projectSpec.deadlineDays,
+          submissionInstructions: projectSpec.submissionInstructions,
+          autoTestConfig: (projectSpec.autoTestConfig || undefined) as Prisma.InputJsonValue | undefined,
+          passingScorePct: projectSpec.passingScorePct,
+          requiresHumanReview: projectSpec.requiresHumanReview,
+          isPublished: true
+        }
+      });
+    }
 
     for (const skName of item.skills) {
       if (!skillByName[skName]) continue;
@@ -254,22 +303,77 @@ async function main() {
       });
     }
 
-    const existingLessonsCount = await prisma.lesson.count({
-      where: { module: { courseId: course.id } }
+    const videoMeta = getVideoSourceMeta(item);
+    const existingLessons = await prisma.lesson.findMany({
+      where: { module: { courseId: course.id } },
+      include: { videos: true, module: true }
     });
 
-    if (existingLessonsCount === 0) {
+    if (existingLessons.length > 0) {
+      // Upgrade existing lessons safely in place WITHOUT resetting student progress
+      for (let idx = 0; idx < item.lessonTopics.length; idx++) {
+        const topic = item.lessonTopics[idx];
+        const match = existingLessons.find((l) => l.slug === topic.slug);
+        if (!match) continue;
+        const rich = buildRichLessonContent(item, topic, idx);
+        await prisma.lesson.update({
+          where: { id: match.id },
+          data: {
+            overview: topic.summary,
+            explanationMarkdown: rich.markdown,
+            structuredContent: rich.structured as unknown as Prisma.InputJsonValue,
+            estimatedMins: 35
+          }
+        });
+        await prisma.learningModule.update({
+          where: { id: match.moduleId },
+          data: { contentMarkdown: rich.markdown }
+        });
+        await prisma.moduleChunk.updateMany({
+          where: { moduleId: match.moduleId, chunkIndex: 0 },
+          data: {
+            content: `${item.title} / ${topic.title} — ${rich.markdown.slice(0, 1800)}`,
+            keywords: extractKeywords(`${item.title} ${topic.title} ${rich.markdown}`),
+            tokenEstimate: Math.ceil(rich.markdown.length / 4)
+          }
+        });
+        for (const v of match.videos) {
+          await prisma.lessonVideo.update({
+            where: { id: v.id },
+            data: {
+              source: videoMeta.source,
+              durationLabel: videoMeta.durationLabel,
+              verified: videoMeta.verified
+            }
+          });
+        }
+      }
+      // Ensure final exam wording reflects the practical project gate
+      const existingFinal = await prisma.quiz.findFirst({
+        where: { courseId: course.id, isFinalExam: true },
+        include: { questions: true }
+      });
+      if (existingFinal) {
+        await prisma.quiz.update({
+          where: { id: existingFinal.id },
+          data: {
+            description: `Comprehensive assessment for ${item.title}. Passing unlocks your assigned Practical Final Project required before certificate issuance.`
+          }
+        });
+      }
+    } else {
       const moduleTiers = ['Module 1: Foundations', 'Module 2: Core Practice', 'Module 3: Applied Engineering'];
       for (let idx = 0; idx < item.lessonTopics.length; idx++) {
         const topic = item.lessonTopics[idx];
+        const rich = buildRichLessonContent(item, topic, idx);
         const mod = await prisma.learningModule.create({
           data: {
             courseId: course.id,
             title: `${moduleTiers[idx] || `Module ${idx + 1}`}: ${topic.title}`,
             summary: topic.summary,
-            contentMarkdown: topic.explanation,
+            contentMarkdown: rich.markdown,
             orderIndex: idx + 1,
-            estimatedMins: 25,
+            estimatedMins: 35,
             isPublished: true,
             uploadedById: adminUser.id
           }
@@ -279,9 +383,9 @@ async function main() {
           data: {
             moduleId: mod.id,
             chunkIndex: 0,
-            content: `${item.title} / ${topic.title} — ${topic.explanation}`,
-            keywords: extractKeywords(`${item.title} ${topic.title} ${topic.explanation}`),
-            tokenEstimate: Math.ceil(topic.explanation.length / 4)
+            content: `${item.title} / ${topic.title} — ${rich.markdown.slice(0, 1800)}`,
+            keywords: extractKeywords(`${item.title} ${topic.title} ${rich.markdown}`),
+            tokenEstimate: Math.ceil(rich.markdown.length / 4)
           }
         });
 
@@ -292,13 +396,14 @@ async function main() {
             slug: topic.slug,
             orderIndex: 1,
             overview: topic.summary,
-            explanationMarkdown: topic.explanation,
+            explanationMarkdown: rich.markdown,
+            structuredContent: rich.structured as unknown as Prisma.InputJsonValue,
             starterCodeJson: item.starterCode,
             solutionCodeJson: item.starterCode,
             challengePrompt: item.challengePrompt,
             challengeLanguage: item.sandboxLang,
             challengeTestsJson: { expectedOutputContains: item.expectedOutputContains },
-            estimatedMins: 25,
+            estimatedMins: 35,
             isPublished: true
           }
         });
@@ -313,8 +418,10 @@ async function main() {
             embedUrl: item.embedUrl,
             docsUrl: item.docsUrl,
             provider: 'YOUTUBE',
-            durationLabel: '12:30',
-            isEmbeddable: true
+            source: videoMeta.source,
+            durationLabel: videoMeta.durationLabel,
+            verified: videoMeta.verified,
+            isEmbeddable: Boolean(item.embedUrl)
           }
         });
 
@@ -369,7 +476,7 @@ async function main() {
           data: {
             courseId: course.id,
             title: `Final Examination: ${item.title}`,
-            description: `Comprehensive assessment required for automatic ${item.title} certificate issuance.`,
+            description: `Comprehensive assessment for ${item.title}. Passing unlocks your assigned Practical Final Project required before certificate issuance.`,
             isFinalExam: true,
             passingScorePct: 70,
             status: 'PUBLISHED',
@@ -387,10 +494,10 @@ async function main() {
                 {
                   orderIndex: 2,
                   type: 'TRUE_FALSE',
-                  prompt: 'True or False: Passing this final exam alongside required lessons automatically unlocks your verifiable PDF certificate.',
+                  prompt: 'True or False: After completing lessons, quizzes, and this final exam, you must also submit and pass the assigned Practical Final Project before your certificate is issued.',
                   options: ['True', 'False'],
                   correctAnswer: 'True',
-                  explanation: 'Completing required lessons, lesson quizzes, and passing the final exam triggers automatic certificate generation.',
+                  explanation: 'Certificates require demonstrated practical skills via an approved final project alongside coursework and exams.',
                   points: 25
                 },
                 {
@@ -480,6 +587,7 @@ async function main() {
         defaultLanguage: 'EN',
         supportedLanguages: ['EN', 'OM', 'AM'],
         autoIssueCertificatesOnCompletion: true,
+        requireProjectForCertificate: true,
         aiRagEnabled: true,
         externalSearchEnabled: true,
         liveMeetingProvider: 'JITSI'
@@ -494,6 +602,7 @@ async function main() {
         defaultLanguage: 'EN',
         supportedLanguages: ['EN', 'OM', 'AM'],
         autoIssueCertificatesOnCompletion: true,
+        requireProjectForCertificate: true,
         aiRagEnabled: true,
         externalSearchEnabled: true,
         liveMeetingProvider: 'JITSI'

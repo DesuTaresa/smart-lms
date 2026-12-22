@@ -8,7 +8,7 @@ import { prisma } from '../../lib/prisma';
 import { AppError } from '../../lib/errors';
 import { recordAuditLog } from '../../lib/audit';
 import { generateQrSvg } from '../../lib/qr';
-import { issueCertificateForEnrollment } from './issueHelper';
+import { getCertificateReadiness, issueCertificateForEnrollment } from './issueHelper';
 import { authenticate } from '../../middleware/auth.middleware';
 import { requirePermission, requireRoles } from '../../middleware/rbac.middleware';
 import { validateBody } from '../../middleware/validate.middleware';
@@ -159,8 +159,14 @@ certificatesRouter.get('/my', requireRoles('STUDENT'), async (req: Request, res:
           where: { enrollmentId: e.id, status: 'COMPLETED' }
         });
         const totalModules = e.course._count.modules;
-        const meetsModules = totalModules > 0 && completedCount >= e.course.minModulesRequired && completedCount >= totalModules;
-        const derivedStatus = e.certificateRequest?.status || (meetsModules ? 'ELIGIBLE' : 'NOT_ELIGIBLE');
+        const readiness = await getCertificateReadiness(studentId, e.courseId);
+        const derivedStatus = e.certificateRequest?.certificate
+          ? 'CERTIFICATE_ISSUED'
+          : readiness.eligibleForCertificate
+          ? e.certificateRequest?.status || 'ELIGIBLE'
+          : readiness.projectSubmitted && !readiness.projectApproved
+          ? 'PENDING_VERIFICATION'
+          : e.certificateRequest?.status || 'NOT_ELIGIBLE';
 
         return {
           enrollmentId: e.id,
@@ -169,11 +175,14 @@ certificatesRouter.get('/my', requireRoles('STUDENT'), async (req: Request, res:
             code: e.course.code,
             title: e.course.title,
             minModulesRequired: e.course.minModulesRequired,
-            totalModules
+            totalModules,
+            requireProjectForCertificate: e.course.requireProjectForCertificate,
+            requireFinalExamForCertificate: e.course.requireFinalExamForCertificate
           },
           completedModules: completedCount,
           overallProgressPct: e.overallProgressPct,
           status: derivedStatus,
+          readiness,
           request: e.certificateRequest
         };
       })
@@ -202,22 +211,23 @@ certificatesRouter.post(
         return next(new AppError('Enrollment record not found.', 404, 'NOT_FOUND'));
       }
 
+      const readiness = await getCertificateReadiness(studentId, enrollment.courseId);
+      if (!readiness.eligibleForCertificate) {
+        return next(
+          new AppError(
+            `Not eligible for certificate yet: ${readiness.missingRequirements.join(' ')}`,
+            400,
+            'NOT_ELIGIBLE'
+          )
+        );
+      }
+
       const totalModules = await prisma.learningModule.count({
         where: { courseId: enrollment.courseId, isPublished: true }
       });
       const completedModules = await prisma.learningProgress.count({
         where: { enrollmentId: enrollment.id, status: 'COMPLETED' }
       });
-
-      if (totalModules === 0 || completedModules < Math.max(totalModules, enrollment.course.minModulesRequired)) {
-        return next(
-          new AppError(
-            `You must complete all ${totalModules} published learning modules before requesting certificate verification.`,
-            400,
-            'NOT_ELIGIBLE'
-          )
-        );
-      }
 
       if (enrollment.certificateRequest?.status === 'PENDING_VERIFICATION') {
         return next(new AppError('A verification request is already pending admin review.', 409, 'ALREADY_PENDING'));

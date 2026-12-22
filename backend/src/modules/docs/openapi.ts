@@ -36,8 +36,23 @@ export const openApiSpec = {
     '/attendance/my': { get: { summary: 'Student Attendance Dashboard & History', responses: { '200': { description: 'OK' } } } },
     '/attendance/sessions/{id}/close': { post: { summary: 'Close Session & Auto-Mark Absent', responses: { '200': { description: 'Closed' } } } },
     '/attendance/sessions/{id}/export': { get: { summary: 'Export Attendance Report (CSV or PDF)', responses: { '200': { description: 'File stream' } } } },
-    '/ai/chat': { post: { summary: 'General-Purpose AI Tutor (Multi-Domain + External Search Citations + Module Vector RAG + Website Guide)', responses: { '200': { description: 'AI Reply' } } } },
-    '/certificates/request': { post: { summary: 'Student Request Certificate Verification', responses: { '201': { description: 'Pending Admin Verification' } } } },
+    '/ai/chat': { post: { summary: 'General-Purpose AI Tutor (Multi-Domain + External Search Citations + Module Vector RAG + In-Lesson Context)', responses: { '200': { description: 'AI Reply' } } } },
+    '/ai/explain-lesson': { post: { summary: 'Explain Current Lesson with AI (simpler, detailed, examples, step_by_step, real_world, compare, translate)', responses: { '200': { description: 'AI Explanation' } } } },
+    '/ai/practice-questions': { post: { summary: 'Generate Personalized AI Practice Question Set (EASY/MEDIUM/DIFFICULT/ADVANCED)', responses: { '201': { description: 'Practice set saved' } } } },
+    '/ai/practice-questions/my': { get: { summary: 'List Student Practice Question Sets & Scores', responses: { '200': { description: 'OK' } } } },
+    '/ai/practice-questions/{setId}/submit': { post: { summary: 'Auto-Grade Practice Questions (with Isolated Sandbox Execution for Code)', responses: { '200': { description: 'Graded feedback' } } } },
+    '/ai/weak-areas': { get: { summary: 'Personalized AI Weak-Area Analysis & Recommended Practice Plan', responses: { '200': { description: 'Analysis' } } } },
+    '/ai/recommend-videos': { post: { summary: 'Verified Video & Official Documentation Recommendations', responses: { '200': { description: 'Recommendations' } } } },
+    '/projects/my': { get: { summary: 'Student Assigned & Upcoming Practical Final Projects', responses: { '200': { description: 'OK' } } } },
+    '/projects/course/{courseId}': {
+      get: { summary: 'Course Practical Final Project Specification & Student Assignment', responses: { '200': { description: 'OK' } } },
+      put: { summary: 'Admin or Assigned Trainer Create/Update Course Final Project', responses: { '200': { description: 'Saved' } } }
+    },
+    '/projects/{assignmentId}/submit': { post: { summary: 'Student Submit/Resubmit Practical Project (URLs, Code Snippet, ZIP/PDF/Source/Image Uploads)', responses: { '201': { description: 'Submitted' } } } },
+    '/projects/submissions': { get: { summary: 'Trainer/Admin Project Submission Review Queue', responses: { '200': { description: 'OK' } } } },
+    '/projects/submissions/{id}/review': { post: { summary: 'Trainer/Admin Evaluate & Approve/Request Revision/Reject Project (triggers 6-condition cert check)', responses: { '200': { description: 'Reviewed' } } } },
+    '/certificates/my': { get: { summary: 'Student Certificate Readiness Checklist (6-condition) & Issued Certificates', responses: { '200': { description: 'OK' } } } },
+    '/certificates/request': { post: { summary: 'Student Request Certificate Verification (gated by 6-condition readiness)', responses: { '201': { description: 'Pending Admin Verification' } } } },
     '/certificates/requests/{id}/review': { post: { summary: 'Admin Approve (Generate PDF+QR) or Reject Certificate Request', responses: { '200': { description: 'Reviewed' } } } },
     '/verify/{code}': { get: { summary: 'Public Certificate & QR Verification Registry', responses: { '200': { description: 'Verification Result' } } } }
   }

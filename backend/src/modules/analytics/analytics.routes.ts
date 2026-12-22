@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { AppError } from '../../lib/errors';
 import { recordAuditLog } from '../../lib/audit';
+import { getCertificateReadiness } from '../certificates/issueHelper';
 import { authenticate } from '../../middleware/auth.middleware';
 import { requirePermission, requireRoles } from '../../middleware/rbac.middleware';
 import { validateBody } from '../../middleware/validate.middleware';
@@ -42,7 +43,9 @@ analyticsRouter.get('/overview', async (req: Request, res: Response, next: NextF
         quizAttempts,
         bookmarks,
         achievements,
-        recommendedCourses
+        recommendedCourses,
+        projectAssignments,
+        practiceSets
       ] = await Promise.all([
         prisma.studentEnrollment.findMany({
           where: { studentId },
@@ -78,8 +81,33 @@ analyticsRouter.get('/overview', async (req: Request, res: Response, next: NextF
           },
           select: { id: true, code: true, title: true, category: true, difficulty: true, languageTag: true, durationHours: true },
           take: 4
+        }),
+        prisma.projectAssignment.findMany({
+          where: { studentId },
+          include: {
+            course: { select: { id: true, code: true, title: true } },
+            project: { select: { id: true, title: true, passingScorePct: true } },
+            submissions: { orderBy: { submittedAt: 'desc' }, take: 1 }
+          },
+          orderBy: { updatedAt: 'desc' }
+        }),
+        prisma.practiceQuestionSet.findMany({
+          where: { studentId },
+          select: { id: true, weakTopic: true, difficulty: true, scorePct: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+          take: 6
         })
       ]);
+
+      const courseReadiness = await Promise.all(
+        enrollments.map(async (e) => ({
+          courseId: e.courseId,
+          courseCode: e.course.code,
+          courseTitle: e.course.title,
+          ...(await getCertificateReadiness(studentId, e.courseId))
+        }))
+      );
+
       const avgProgress =
         enrollments.length > 0
           ? Math.round(enrollments.reduce((acc, e) => acc + e.overallProgressPct, 0) / enrollments.length)
@@ -101,7 +129,10 @@ analyticsRouter.get('/overview', async (req: Request, res: Response, next: NextF
           quizAttempts,
           bookmarks,
           achievements,
-          recommendedCourses
+          recommendedCourses,
+          projectAssignments,
+          practiceSets,
+          courseReadiness
         }
       });
       return;

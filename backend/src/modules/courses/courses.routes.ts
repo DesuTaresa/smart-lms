@@ -26,8 +26,11 @@ const createCourseSchema = z.object({
   objectives: z.array(z.string()).optional(),
   durationHours: z.coerce.number().int().min(1).max(1000).default(40),
   passingScorePct: z.coerce.number().int().min(1).max(100).default(70),
+  minQuizScorePct: z.coerce.number().int().min(1).max(100).default(70),
   minModulesRequired: z.coerce.number().int().min(1).max(100).default(1),
   certificateAutoIssue: z.boolean().default(true),
+  requireProjectForCertificate: z.boolean().default(true),
+  requireFinalExamForCertificate: z.boolean().default(true),
   isPublished: z.boolean().default(true),
   requiredSkillIds: z.array(z.string()).default([])
 });
@@ -179,8 +182,16 @@ coursesRouter.put(
             ...(req.body.description ? { description: req.body.description } : {}),
             ...(req.body.durationHours !== undefined ? { durationHours: req.body.durationHours } : {}),
             ...(req.body.passingScorePct !== undefined ? { passingScorePct: req.body.passingScorePct } : {}),
+            ...(req.body.minQuizScorePct !== undefined ? { minQuizScorePct: req.body.minQuizScorePct } : {}),
             ...(req.body.minModulesRequired !== undefined ? { minModulesRequired: req.body.minModulesRequired } : {}),
-            ...(req.body.isPublished !== undefined ? { isPublished: req.body.isPublished } : {})
+            ...(req.body.certificateAutoIssue !== undefined ? { certificateAutoIssue: req.body.certificateAutoIssue } : {}),
+            ...(req.body.requireProjectForCertificate !== undefined ? { requireProjectForCertificate: req.body.requireProjectForCertificate } : {}),
+            ...(req.body.requireFinalExamForCertificate !== undefined ? { requireFinalExamForCertificate: req.body.requireFinalExamForCertificate } : {}),
+            ...(req.body.isPublished !== undefined ? { isPublished: req.body.isPublished } : {}),
+            ...(req.body.overview !== undefined ? { overview: req.body.overview } : {}),
+            ...(req.body.category !== undefined ? { category: req.body.category } : {}),
+            ...(req.body.difficulty !== undefined ? { difficulty: req.body.difficulty } : {}),
+            ...(req.body.languageTag !== undefined ? { languageTag: req.body.languageTag } : {})
           }
         });
 

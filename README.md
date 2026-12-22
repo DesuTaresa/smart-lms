@@ -1,198 +1,376 @@
-# SmartLMS — Intelligent Learning, Training Management & Certificate Verification Platform
+# SmartLMS — Intelligent AI-Powered Learning Management & Certificate Verification Platform
 
-**SmartLMS** is a full-stack, role-separated E-Learning Management System engineered for software development academies and technical training institutions. It combines a dedicated public-facing **Student Portal**, an isolated **Management Portal** (Trainer, Admin, Super Admin), and a centralized **REST API** backed by PostgreSQL + Prisma ORM.
+![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-14%20App%20Router-000000?logo=next.js&logoColor=white)
+![Express](https://img.shields.io/badge/Express.js-REST%20API-404D59?logo=express&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Prisma%20ORM-336791?logo=postgresql&logoColor=white)
+![Languages](https://img.shields.io/badge/i18n-EN%20%7C%20OM%20%7C%20AM-2563EB)
+![License](https://img.shields.io/badge/License-MIT-059669)
+
+## 1. Project Overview
+
+**SmartLMS** is a full-stack, multi-portal e-learning, training management, and cryptographic certificate verification platform designed for real programming education. Built with strict portal separation between **Students** and **Management** (Trainers, Administrators, and Super Administrators), it unites rich freeCodeCamp/W3Schools-style structured lessons, an isolated multi-language coding playground, an intelligent AI learning tutor with weak-area personalization, live online classes with server-verified QR attendance, mandatory practical final projects, and verifiable PDF + QR credentials.
 
 ---
 
-## Architecture Overview (Three Independent Services)
+## 2. Project Objectives
 
-SmartLMS isolates student learning workflows from administrative and instructional operations across three independently runnable services:
+- Deliver **complete, beginner-to-advanced lessons** (17 structured parts per lesson) across 20 technology courses and 8 guided learning paths.
+- Provide **real interactive practice**: in-browser HTML/CSS/JS live preview, isolated multi-language execution sandbox, lesson quizzes, and comprehensive final exams.
+- Offer an **intelligent AI learning assistant** capable of answering general academic/programming questions, grounding responses in uploaded course modules, generating personalized practice questions, and analyzing weak areas.
+- Enforce **demonstrated practical skill before certification**: students receive a tailored final project after coursework and exams and earn a PDF + QR certificate only after project approval.
+- Maintain **strong security and role separation** with backend-enforced RBAC, student registered-name protection, multilingual support (English, Afaan Oromoo, Amharic), and full audit logging.
 
-```mermaid
-flowchart LR
-  Student["Student Portal (Next.js :3000)"] -->|REST + JWT| API["Backend API (Express + Prisma :4000)"]
-  Mgmt["Management Portal (Next.js :3001)"] -->|REST + JWT| API
-  API --> DB[("PostgreSQL Database")]
-  API --> AI["Hybrid AI Tutor (Gemini / OpenAI + External Search + Vector RAG)"]
-  API --> Meet["Jitsi Meet Live Classrooms"]
+---
+
+## 3. Main Features
+
+| Feature Area | Key Capabilities |
+|---|---|
+| **20-Course Curriculum & 8 Learning Paths** | HTML, CSS, RWD, JavaScript, Python, C, C++, Java, PHP, SQL, React.js, Node.js, Full-Stack Web, DSA, CS Fundamentals, Cybersecurity, AI/RAG, Machine Learning, Software Engineering, and Mobile Development. |
+| **17-Part Structured Lessons** | Introduction, objectives, background, detailed what/why/how/where breakdown, step-by-step guide, terminology, practical examples, line-by-line code walkthroughs, real-world apps, common mistakes & fixes, best practices, exercises, takeaways, practice questions, video/docs resource, and end-of-lesson quiz. |
+| **Interactive Coding Playground** | Live HTML/CSS/JS split preview plus isolated subprocess execution (with optional external `CODE_SANDBOX_URL`) for Python, JavaScript, C, C++, Java, and PHP. |
+| **Live Classes & QR Attendance** | Trainer-controlled Jitsi Meet live sessions, enrolled-only access, server-clock 15-minute grace window (`PRESENT` / `LATE` / `ABSENT`), CSV & PDF attendance exports. |
+| **Practical Final Projects** | Auto-assigned course capstone project after lessons + quizzes + final exam; supports GitHub URL, live URL, inline code snippet, and secure file uploads (ZIP, PDF, screenshots, source files). |
+| **Cryptographic Certificate Verification** | PDFKit landscape certificates embedding ISO/IEC 18004 QR codes verified publicly at `/verify/[code]` with revocation tracking. |
+| **Multilingual UX (i18n)** | Seamless switching across **English (`EN`)**, **Afaan Oromoo (`OM`)**, and **Amharic (`AM`)** with persisted database preferences and dark/light theme support. |
+
+---
+
+## 4. AI-Powered Learning Features
+
+- **Hybrid Multi-Domain AI Tutor (`POST /api/ai/chat`)**: Uses configured LLM providers (`GEMINI_API_KEY` or `OPENAI_API_KEY`) backed by vector/TF-IDF RAG over authorized uploaded modules, Wikipedia/DuckDuckGo external search citations, deterministic math solver, and multilingual website FAQ. Clearly separates `[From Your Uploaded Learning Modules]` from `[General Knowledge & External Sources]`.
+- **Explain This Lesson with AI (`POST /api/ai/explain-lesson`)**: On-demand explanations anchored to the current lesson across 7 modes: `simpler`, `detailed`, `examples`, `step_by_step`, `real_world`, `compare`, and `translate` (`EN` / `OM` / `AM`).
+- **AI Practice Question Generator (`POST /api/ai/practice-questions`)**: Generates persisted sets of `MULTIPLE_CHOICE`, `TRUE_FALSE`, `FILL_BLANK`, `SHORT_ANSWER`, and `CODE_CHALLENGE` questions across `EASY`, `MEDIUM`, `DIFFICULT`, and `ADVANCED` levels.
+- **Automated Grading & Sandbox Checking (`POST /api/ai/practice-questions/:setId/submit`)**: Evaluates coding questions inside the isolated sandbox (never relying solely on AI judgment), provides hints before reveal, encouraging feedback, explanations, and revision links.
+- **Personalized Weak-Area Analyzer (`GET /api/ai/weak-areas`)**: Analyzes quiz and practice history to surface weak topics, improvement history, recommended revision lessons, and targeted next practice sets.
+- **Verified Video & Docs Recommendations (`POST /api/ai/recommend-videos`)**: Suggests verified catalog/official docs resources and manual verification search links without fabricating unverified video IDs.
+
+> **Security Note:** Private LLM keys (`GEMINI_API_KEY`, `OPENAI_API_KEY`) reside strictly in `backend/.env` and are never exposed in frontend bundles.
+
+---
+
+## 5. Student Portal Features (`student-frontend`, port `3000`)
+
+- Professional public landing page, registration (`@student.dev`), login, forgot/reset password, and public certificate/QR verifier (`/verify`, `/verify/[code]`).
+- Upgraded **Learning Dashboard** showing enrolled courses, progress bars, completed lessons, quiz averages, weak-area recommendations, assigned projects, and an exact **6-step Certificate Readiness Checklist**.
+- **Interactive Course & Lesson Workspace** (`/courses/[id]`): 17-part structured lessons, video/docs player with fallback link, bookmark/resume tracking, **Explain This Lesson with AI** toolbar, inline **Generate Practice Questions** runner, embedded coding playground, and end-of-lesson quizzes/final exam.
+- **Dedicated Practical Projects Dashboard** (`/projects`): 10-part project specification, rubric breakdown, multi-format submission & resubmission, automated check summary, AI review suggestions, and human trainer/admin evaluation feedback.
+- **AI Assistant & Practice Workspace** (`/assistant`), **Live Classes** (`/live-classes`), **QR Attendance Scanner** (`/attendance`), **Certificates** (`/certificates`), **Student QR Identity** (`/qr-code`), and **Read-Only Registered Name Profile** (`/profile`).
+
+---
+
+## 6. Trainer Portal Features (`management-frontend`, port `3001`)
+
+- Dedicated trainer registration (`/register-trainer`, `@trainer.dev`) with multi-category technical skill selection, specialization, experience, and bio.
+- Assigned course overview (`/trainer`), live online class creation/scheduling/recording management (`/trainer/live-classes`), learning module & document uploads with automatic RAG indexing (`/trainer/modules`), attendance monitoring (`/trainer/attendance`), and student progress view (`/trainer/students`).
+- **Project Review Queue** (`/admin/projects`): review submissions strictly for assigned courses, inspect uploaded artifacts & automated sandbox checks, score against rubric, request revisions with missing requirements, or approve (triggering automatic certificate eligibility check).
+
+---
+
+## 7. Administrator & Super Admin Portal Features (`management-frontend`, port `3001`)
+
+- Platform Administrator: **Desalegn Taresa** (`0915350261`, `desalegntaresa@admin.dev`) — strictly scoped to Administrator views (never listed in Trainer views).
+- Full student/trainer account management (`/admin/users`), including audit-logged student registered-name correction (`PATCH /api/users/students/:studentId/name`).
+- Skill-matched trainer recommendations and course assignments (`/admin/courses`).
+- **Curriculum, Video, Project & Certificate Rules Manager** (`/admin/curriculum`): manage lessons, edit/replace lesson videos using AI Video Recommendations, customize 10-field course Final Projects, and configure per-course certificate rules (`requireProjectForCertificate`, `requireFinalExamForCertificate`, `minQuizScorePct`, `certificateAutoIssue`).
+- **Project Submissions Review Queue** (`/admin/projects`), **Attendance Analytics & Exports** (`/admin/attendance`), **Certificate Approval & Revocation** (`/admin/certificates`), **Student QR Regeneration** (`/admin/qr-codes`), and **Communications** (`/admin/communications`).
+- **Super Admin Controls** (`/superadmin/*`): create/manage admins, assign granular permissions, manage trainer skill categories, inspect security audit logs, edit certificate templates, and configure platform settings.
+
+---
+
+## 8. Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| **Backend API** | Node.js 20+, Express.js, TypeScript, Prisma ORM 5.x, Zod, JWT, bcryptjs, Helmet, express-rate-limit, PDFKit, pure-TS ISO/IEC 18004 QR generator |
+| **Database** | PostgreSQL 15+ (35+ normalized models with indexes, foreign keys, unique constraints, and transactions) |
+| **Student Frontend** | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS (dark/light mode), Lucide icons, custom i18n (`EN \| OM \| AM`), `qr-scanner` |
+| **Management Frontend** | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS (dark/light mode), Lucide icons, custom i18n (`EN \| OM \| AM`) |
+| **AI & Sandbox** | Gemini API / OpenAI API (optional) + local TF-IDF/vector RAG embeddings + Wikipedia/DuckDuckGo citations + isolated subprocess runner (`python3`, `node`, `gcc`, `g++`, `javac`, optional `php`/external `CODE_SANDBOX_URL`) |
+| **Testing** | Node native test runner (`tsx --test`) |
+
+---
+
+## 9. System Architecture Overview
+
+```text
+┌─────────────────────────────────────────────────────────────────────────┐
+│                         Unified Launcher (start.mjs)                    │
+│                        npm run dev  /  npm start                        │
+└──────────────┬─────────────────────────┬─────────────────────────┬──────┘
+               │                         │                         │
+   ┌───────────▼───────────┐ ┌───────────▼───────────┐ ┌──────────▼──────────┐
+   │   Student Frontend    │ │  Management Frontend  │ │     Backend API     │
+   │   Next.js 14 (:3000)  │ │   Next.js 14 (:3001)  │ │  Express + TS (:4000)
+   │   Students & Public   │ │ Admin/SuperAdmin/     │ │  Auth, RBAC, RAG AI, │
+   │   Landing + Verify    │ │ Trainer Dashboards    │ │  Sandbox, QR, PDF,   │
+   └───────────┬───────────┘ └───────────┬───────────┘ │  Projects & Exams    │
+               │       REST / JSON       │             └──────────┬──────────┘
+               └────────────►────────────┘                        │
+                                                       ┌──────────▼──────────┐
+                                                       │  PostgreSQL + Disk  │
+                                                       │  Prisma Models +    │
+                                                       │  Uploads/Cert PDFs  │
+                                                       └─────────────────────┘
 ```
 
-| Service | Directory | Default Port | Audience & Purpose |
-| --- | --- | --- | --- |
-| **Backend API** | `backend/` | `4000` | Authentication, RBAC, PostgreSQL/Prisma data layer, Hybrid AI Tutor, QR attendance validation, PDF + QR certificates, OpenAPI docs |
-| **Student Frontend** | `student-frontend/` | `3000` | Public landing page, student registration/login, learning modules, Jitsi live classes, camera QR attendance scanner, AI tutor, certificates & public credential verification |
-| **Management Frontend** | `management-frontend/` | `3001` | Trainer skill registration, live online class control, module uploads, skill-based trainer assignment, certificate approval queue, student QR management, Super Admin permission & audit governance |
-
 ---
 
-## Core Capabilities
-
-### 1. Security, RBAC & Registration Governance
-- **Four Strictly Enforced Roles**: `STUDENT`, `TRAINER`, `ADMIN`, and `SUPER_ADMIN` checked server-side on every protected endpoint via JWT + database role/permission lookups.
-- **Role-Specific Email Enforcement**:
-  - Students: `namefathername@student.dev` (self-registration on Student Portal)
-  - Trainers: `namefathername@trainer.dev` (self-registration on Management Portal with required technical skills)
-  - Admins (`@admin.dev`) & Super Admins (`@superadmin.dev`): Cannot self-register publicly; provisioned securely via database seeding or authorized Super Admin creation.
-- **Student Registered Name Lock**: Students cannot edit their registered `fullName` via UI or direct `PATCH /api/users/me/profile` calls (`403 STUDENT_NAME_LOCKED`). Authorized Admins with `MANAGE_STUDENTS` permission can perform audit-logged name corrections (`PATCH /api/users/students/:studentId/name`).
-- **No Exposed Credentials**: Management and Student login interfaces never ship or display seeded credentials.
-- **Password Recovery**: Cryptographic SHA-256 hashed single-use reset tokens with 30-minute expiration (`/forgot-password`, `/reset-password`) and authenticated password changes.
-
-### 2. General-Purpose Hybrid AI Learning Tutor
-- **Multi-Domain Intelligence**: Answers questions across programming, mathematics, science, business, technology, and general academics using **Google Gemini** (`GEMINI_API_KEY`) or **OpenAI** (`OPENAI_API_KEY`), with an offline fallback knowledge engine and deterministic step-by-step math expression solver.
-- **External Source Search & Citations**: Integrates Wikipedia REST and DuckDuckGo Instant Answer lookups (`ENABLE_EXTERNAL_AI_SEARCH=true`) returning clickable external reference links.
-- **Course Material Vector RAG**: Extracts and chunks text from uploaded `.pdf`, `.docx`, `.txt`, `.md`, `.csv`, `.json`, and `.html` trainer materials into `ModuleChunk` and `DocumentEmbedding` records scored via cosine similarity.
-- **Source Separation & Context**: Distinguishes `[From Your Uploaded Learning Modules]` from `[External Verified Sources]` / `[General Academic & Technical Knowledge]`, supports multi-turn follow-ups, and guides students on platform usage in **English**, **Afaan Oromoo**, and **Amharic**.
-
-### 3. Trainer-Controlled Live Online Classes & Camera QR Attendance
-- **Live Online Class Management**: Trainers schedule, edit/reschedule, publish, start, cancel, close, and post recording links strictly for courses where they hold an active assignment—integrated with auto-generated unpredictable **Jitsi Meet** rooms (or custom Zoom/Google Meet links).
-- **Camera-Based QR Scanner (`qr-scanner`)**: Students open **Scan Attendance QR** to scan session QR codes using laptop or mobile cameras (with a validated token fallback when camera access is unavailable).
-- **Server-Clock Attendance Rules**:
-  - `Present`: Check-in before start or within the **15-minute grace period** calculated strictly on the backend server clock.
-  - `Late`: Check-in more than 15 minutes after session start before closing.
-  - `Absent`: Automatically recorded for enrolled students with no valid check-in once the session closes or expires.
-- **Reporting & Auditability**: Unique `(sessionId, studentId)` database constraint prevents duplicate scans; Admins and Trainers can monitor real-time rosters and export **CSV** or **PDF** attendance reports.
-
-### 4. Skill-Based Trainer Assignment & Admin-Verified Certificates
-- **Trainer Skill Matching**: Categorized skills across Frontend, Backend, Database Management, and DevOps/Security with automated match percentage recommendations (`matchScorePct`) and workload balancing.
-- **Administrator-Gated Certificate Issuance**: Completing course modules marks a student `ELIGIBLE`—certificates are **never** auto-issued. Students submit a verification request (`PENDING_VERIFICATION`), Admins approve or reject (with a mandatory reason), and approved requests generate an official **PDFKit** certificate containing a scannable **ISO/IEC 18004 QR verification code**.
-- **Public Credential Registry**: Anyone can verify a certificate ID or QR token at `/verify` or `/api/verify/:code`.
-
-### 5. Multilingual Support (i18n)
-- Full internationalization across navigation, forms, buttons, notifications, and AI guidance in **English (`EN`)**, **Afaan Oromoo (`OM`)**, and **Amharic (`AM`, Ethiopic Unicode fonts)** persisted per user account.
-
----
-
-## Technology Stack
-
-- **Backend**: Node.js 20, Express, TypeScript, Prisma ORM (`@prisma/client`), Zod, `bcryptjs`, `jsonwebtoken`, `helmet`, `express-rate-limit`, `pdfkit`
-- **Database**: PostgreSQL 15+
-- **Frontends**: Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, `lucide-react`, `qr-scanner`
-- **API Docs**: OpenAPI 3.0 & Interactive HTML Docs (`/api/docs`, `/api/openapi.json`)
-
----
-
-## Repository Structure
+## 10. Project Folder Structure
 
 ```text
 smart-lms/
+├── package.json              # Root scripts: dev, start, typecheck, test:backend, build
+├── start.mjs                 # Unified concurrent launcher for API + both Next.js portals
 ├── backend/
 │   ├── prisma/
-│   │   ├── schema.prisma           # Normalized 30-model PostgreSQL schema
-│   │   ├── seed.ts                 # Roles, permissions, skills, Super Admin, Admin & starter courses
-│   │   └── cleanup-demo-users.ts   # Safe removal of legacy predefined demo students/trainers
+│   │   ├── schema.prisma             # Complete relational database schema
+│   │   ├── curriculum-catalog.ts     # 20 courses, 8 learning paths, 5 achievements
+│   │   ├── project-catalog.ts        # 20 tailored 10-field practical final projects
+│   │   ├── lesson-types.ts           # TypeScript contracts for lessons & projects
+│   │   ├── lesson-content-builder.ts # 17-part rich lesson generator & video source helper
+│   │   ├── seed.ts                   # Idempotent seed (Super Admin, Desalegn Taresa, catalog)
+│   │   └── cleanup-demo-users.ts     # Safe legacy demo user cleanup utility
 │   ├── src/
-│   │   ├── config/env.ts           # Typed environment configuration
-│   │   ├── lib/                    # Auth helpers, audit logger, QR matrix, PDFKit, RAG, embeddings, webSearch
-│   │   ├── middleware/             # JWT auth, role/permission RBAC, Zod validation, error handling
-│   │   └── modules/                # auth, users, skills, courses, attendance, certificates, ai, analytics, docs
-│   └── tests/smart-lms.test.ts     # Automated unit & security test suite (node:test via tsx)
-├── student-frontend/               # Next.js 14 Student Portal (:3000)
-├── management-frontend/            # Next.js 14 Trainer / Admin / Super Admin Portal (:3001)
-├── API_DOCS.md                     # REST API endpoint reference
-├── DEPLOYMENT.md                   # Production deployment checklist
-└── package.json                    # Monorepo scripts (typecheck, build, test:backend)
+│   │   ├── app.ts                    # Express middleware, CORS, Helmet, route mounting
+│   │   ├── config/env.ts             # Environment variable loader
+│   │   ├── lib/                      # prisma, jwt, password, qr, pdf, rag, aiTutor, sandbox, webSearch
+│   │   ├── middleware/               # auth, rbac, validate, error handlers
+│   │   └── modules/                  # auth, users, skills, courses, lessons, quizzes, playground,
+│   │                                 # paths, search, attendance, projects, certificates, ai, analytics, docs
+│   └── tests/smart-lms.test.ts       # Unit & domain verification suite
+├── student-frontend/                 # Dedicated Student Next.js 14 portal (:3000)
+└── management-frontend/              # Dedicated Management Next.js 14 portal (:3001)
 ```
 
 ---
 
-## Local Development Setup
+## 11. Database Overview
 
-### Prerequisites
-- **Node.js** `20+` and **npm** `10+`
-- **PostgreSQL** `15+` running locally
+Core normalized Prisma model groups stored in PostgreSQL:
 
-### 1. Create the Database
+- **Identity & RBAC:** `Role`, `Permission`, `RolePermission`, `User`, `StudentProfile`, `TrainerProfile`, `AdminProfile`, `AdminPermission`, `SuperAdminProfile`, `PasswordResetToken`, `AuditLog`, `LanguagePreference`
+- **Skills & Assignments:** `SkillCategory`, `Skill`, `TrainerSkill`, `CourseRequiredSkill`, `TrainerAssignment`
+- **Curriculum & Progress:** `Course`, `LearningModule`, `ModuleFile`, `ModuleChunk`, `DocumentEmbedding`, `Lesson` (with `structuredContent` JSON), `LessonVideo` (with `source`, `verified`, `durationLabel`), `LessonProgress`, `LessonBookmark`, `StudentEnrollment`, `LearningProgress`, `LearningPath`, `LearningPathCourse`, `Achievement`, `StudentAchievement`, `CodeSubmission`
+- **Assessments & AI Practice:** `Quiz`, `QuizQuestion`, `QuizAttempt`, `AIConversation`, `AIMessage`, `PracticeQuestionSet`
+- **Practical Projects:** `CourseProject`, `ProjectAssignment`, `ProjectSubmission`
+- **Attendance & Live Classes:** `TrainingSession`, `SessionQrToken`, `AttendanceRecord`
+- **Certificates & QR:** `CertificateTemplate`, `CertificateRequest`, `Certificate`, `QrCodeRecord`, `Notification`, `SystemSetting`
+
+### Backup & Recovery Strategy
+Use scheduled PostgreSQL logical dumps plus volume backups of `backend/uploads/` and `backend/storage/certificates/`:
+
 ```bash
-sudo -u postgres psql -c "CREATE DATABASE smart_lms;"
+pg_dump "$DATABASE_URL" > smart_lms_backup_$(date +%F).sql
+tar -czf smart_lms_files_$(date +%F).tar.gz backend/uploads backend/storage/certificates
 ```
 
-### 2. Configure Environment Variables
-Copy the example environment templates into place and customize credentials/keys:
+Restore safely onto a staging database with `psql "$DATABASE_URL" < backup.sql` and verify `/api/health` and certificate PDF checksums before switching production traffic.
+
+---
+
+## 12. Installation Prerequisites
+
+- **Node.js** `20.x` or newer and **npm** `10.x` or newer
+- **PostgreSQL** `15.x` or newer (local instance or managed cloud URL such as Neon, Supabase, or Render)
+- Optional local runtimes for the isolated coding playground: `python3`, `gcc`, `g++`, `javac` (Java), `php` CLI (or configure an external `CODE_SANDBOX_URL`)
+
+---
+
+## 13. Environment Configuration
+
+Copy each `.env.example` if needed and populate values securely (**never commit `.env` or `.env.local` files**):
+
+### Backend (`backend/.env`)
+
+| Variable | Purpose | Example / Default |
+|---|---|---|
+| `DATABASE_URL` | PostgreSQL connection string | `postgresql://USER:PASSWORD@localhost:5432/smart_lms?schema=public` |
+| `JWT_SECRET` | Strong random signing secret | Generate via `openssl rand -hex 32` |
+| `JWT_EXPIRES_IN` | Token validity window | `7d` |
+| `PORT` | Backend API port | `4000` |
+| `STUDENT_FRONTEND_URL` | Allowed CORS origin & verification link host | `http://localhost:3000` |
+| `MANAGEMENT_FRONTEND_URL` | Allowed CORS origin for management portal | `http://localhost:3001` |
+| `UPLOAD_DIR` | Module & project attachment storage path | `./uploads` |
+| `CERTIFICATES_DIR` | Generated PDF certificate directory | `./storage/certificates` |
+| `GEMINI_API_KEY` | Optional Gemini API key (backend-only) | *(optional)* |
+| `GEMINI_MODEL` | Optional Gemini model name | `gemini-2.0-flash` |
+| `OPENAI_API_KEY` | Optional OpenAI API key (backend-only) | *(optional)* |
+| `OPENAI_MODEL` | Optional OpenAI model name | `gpt-4o-mini` |
+| `ENABLE_EXTERNAL_AI_SEARCH` | Enable Wikipedia/DuckDuckGo citations | `true` |
+| `JITSI_DOMAIN` | Live class meeting server | `https://meet.jit.si` |
+| `CODE_SANDBOX_URL` | Optional remote isolated code runner endpoint | *(optional)* |
+| `SEED_ADMIN_PASSWORD` | Optional initial seed password for local setup | *(optional override)* |
+
+### Student Portal (`student-frontend/.env.local`) & Management Portal (`management-frontend/.env.local`)
+
+| Variable | Purpose | Example |
+|---|---|---|
+| `NEXT_PUBLIC_API_URL` | Backend REST API base URL | `http://localhost:4000/api` |
+
+---
+
+## 14. Installation Instructions
 
 ```bash
-cp backend/.env.example backend/.env
-cp student-frontend/.env.example student-frontend/.env.local
-cp management-frontend/.env.example management-frontend/.env.local
-```
+git clone https://github.com/DesuTaresa/smart-lms.git
+cd smart-lms
 
-Key `backend/.env` variables:
-| Variable | Required | Description |
-| --- | --- | --- |
-| `DATABASE_URL` | Yes | PostgreSQL connection string (e.g., `postgresql://user:pass@localhost:5432/smart_lms?schema=public`) |
-| `JWT_SECRET` | Yes | Strong random secret (64+ characters in production) |
-| `STUDENT_FRONTEND_URL` | Yes | Allowed CORS origin for Student Portal (default `http://localhost:3000`) |
-| `MANAGEMENT_FRONTEND_URL` | Yes | Allowed CORS origin for Management Portal (default `http://localhost:3001`) |
-| `GEMINI_API_KEY` | Optional | Google Gemini API key for cloud LLM + embeddings |
-| `OPENAI_API_KEY` | Optional | OpenAI API key for GPT tutoring if preferred over Gemini |
-| `ENABLE_EXTERNAL_AI_SEARCH` | Optional | Set `"true"` to enable Wikipedia & DuckDuckGo citations in the AI assistant |
-| `JITSI_DOMAIN` | Optional | Jitsi Meet host URL (default `https://meet.jit.si`) |
-| `SEED_ADMIN_PASSWORD` | Optional | Initial password used when running `prisma:seed` |
-
-### 3. Install Dependencies, Migrate Schema & Seed Administrative Accounts
-```bash
+# Install dependencies for all three services
 npm --prefix backend install
 npm --prefix student-frontend install
 npm --prefix management-frontend install
 
+# Generate Prisma Client, push schema to PostgreSQL, and seed core catalog & admin accounts
 cd backend
 npm run prisma:generate
 npm run prisma:push
 npm run prisma:seed
+cd ..
 ```
 
-> **Note on Seeding**: Only the core `SUPER_ADMIN` and `ADMIN` accounts, RBAC permissions, technical skill categories, and starter courses are seeded. Students and Trainers register directly via the Student Portal (`/register`) and Management Portal (`/register-trainer`). If upgrading an older local database that contained legacy demo students or trainers, run `npm run prisma:cleanup-demos` inside `backend/`.
-
-### 4. Run All Three Services (3 Separate Terminals)
-
-- **Terminal 1 — Backend API (`http://localhost:4000`)**:
-  ```bash
-  cd backend && npm run dev
-  ```
-- **Terminal 2 — Student Portal (`http://localhost:3000`)**:
-  ```bash
-  cd student-frontend && npm run dev
-  ```
-- **Terminal 3 — Management Portal (`http://localhost:3001`)**:
-  ```bash
-  cd management-frontend && npm run dev
-  ```
+> **Note:** Seeding creates core roles, permissions, skill categories, the 20 courses (with 17-part lessons and 20 practical final projects), 8 learning paths, the Super Admin account, and Administrator **Desalegn Taresa** (`0915350261`). No predefined student or trainer demo accounts are seeded — new students and trainers register directly via their respective portal registration forms.
 
 ---
 
-## Testing, Verification & API Documentation
+## 15. Official Application Startup
 
-Run all verification checks from the repository root:
+Start the entire SmartLMS platform (Backend API, Student Portal, and Management Portal) from the repository root using a **single unified command**:
 
 ```bash
-# Run backend unit & security tests
+# Development mode (hot reload with color-coded [BACKEND], [STUDENT], [MANAGEMENT] logs)
+npm run dev
+```
+
+For production builds:
+
+```bash
+# Compile backend and both Next.js frontends
+npm run build
+
+# Start all three compiled services concurrently
+npm start
+```
+
+| Service | Local URL | Purpose |
+|---|---|---|
+| **Backend API** | `http://localhost:4000` | Centralized REST API & OpenAPI Docs (`/api/docs`) |
+| **Student Portal** | `http://localhost:3000` | Public landing page, learning workspace, AI tutor, projects & QR verification |
+| **Management Portal** | `http://localhost:3001` | Trainer, Administrator & Super Administrator operations |
+
+Stop all services cleanly anytime with `Ctrl+C`.
+
+---
+
+## 16. API Overview
+
+Interactive OpenAPI documentation is served at `http://localhost:4000/api/docs` (raw schema: `/api/openapi.json`).
+
+| Group | Base Path | Highlights |
+|---|---|---|
+| Health | `/api/health` | Service status and active AI mode |
+| Authentication | `/api/auth` | Role-domain validated student/trainer registration, login, forgot/reset password |
+| Users & RBAC | `/api/users` | Read-only student name lock, admin name correction, trainer approval, admin permissions |
+| Skills & Matching | `/api/skills` | Skill categories CRUD & skill-based trainer recommendation |
+| Courses & Modules | `/api/courses` | Course CRUD, enrollment, certificate eligibility rules, module uploads & RAG chunk indexing |
+| Lessons & Videos | `/api/lessons` | 17-part structured lessons, bookmarks/resume, progress completion, video CRUD |
+| Quizzes & Exams | `/api/quizzes` | Lesson quizzes, final exams, auto-grading, AI draft generation & publish review |
+| Coding Playground | `/api/playground` | Isolated multi-language execution & challenge verification |
+| Paths & Search | `/api/paths`, `/api/search` | 8 learning paths, global course/lesson/video/resource search |
+| Live Classes & QR | `/api/attendance` | Jitsi live sessions, server-clock QR check-in (15-min grace), CSV/PDF export |
+| Practical Projects | `/api/projects` | Auto-assigned capstones, secure uploads, sandbox/AI pre-review, trainer/admin evaluation |
+| AI Tutor & Practice | `/api/ai` | Hybrid RAG chat, 7-mode lesson explainer, practice generator/grader, weak-area analyzer, video recommender |
+| Certificates & Verify | `/api/certificates`, `/api/verify` | 6-condition readiness checklist, PDF + QR issuance, revocation, public verification |
+| Analytics & System | `/api/analytics` | Role dashboards, notifications, audit logs, certificate templates, system settings |
+
+---
+
+## 17. Authentication and Security
+
+- **Role-Specific Email Enforcement:** `@student.dev`, `@trainer.dev`, `@admin.dev`, `@superadmin.dev` validated on both frontend and backend (privileged roles cannot self-register publicly).
+- **Password & Token Security:** `bcryptjs` password hashing (cost 12), signed JWT authentication verified against live PostgreSQL user status/roles on every request, SHA-256 hashed time-limited reset tokens invalidated after use.
+- **No Exposed Credentials:** Management login never displays default emails or passwords.
+- **Student Name Lock:** Students receive `403 STUDENT_NAME_LOCKED` if attempting to modify their registered name via UI or API; only authorized Administrators can perform audit-logged corrections.
+- **Upload & Sandbox Safety:** Project attachments enforce extension allowlists (`.zip`, `.pdf`, `.png`, `.jpg`, `.jpeg`, `.webp`, source code), 15 MB per-file caps, randomized stored names, path-traversal protection, and ownership checks. Untrusted code executes only inside stripped-env isolated subprocesses (or `CODE_SANDBOX_URL`) with 5s timeout and 64 KB buffer limits.
+- **API Hardening:** Helmet security headers, strict CORS allowlists, auth rate limiting, Zod schema validation, and immutable audit logs.
+
+---
+
+## 18. Course and Lesson Management
+
+Each of the 20 courses contains structured modules, comprehensive **17-part lessons**, embedded/linked educational resources with honest source metadata, interactive coding challenges, end-of-lesson quizzes, a Final Examination, and a tailored **Practical Final Project**. Administrators and assigned trainers can edit lessons, attach/replace verified videos (assisted by AI Video Recommendations), upload PDF/DOCX/TXT notes indexed automatically for AI RAG, and publish reviewed quizzes.
+
+---
+
+## 19. Quiz and Examination System
+
+Every lesson pairs directly with an automatically graded quiz supporting `MULTIPLE_CHOICE`, `TRUE_FALSE`, `FILL_BLANK`, `SHORT_ANSWER`, and `CODE_CHALLENGE` questions, instant feedback, detailed explanations, retakes, configurable passing scores, and saved attempt history. Draft AI-generated quizzes remain hidden from students until reviewed and published by a Trainer or Administrator. Passing all lesson quizzes and the Final Examination unlocks the student's Practical Final Project.
+
+---
+
+## 20. Practical Project and Certificate System
+
+Completing lessons and quizzes alone **does not** issue a certificate. By default (`requireProjectForCertificate: true`), certificates are issued automatically **only when all 6 requirements pass**:
+
+1. All mandatory course lessons completed
+2. All required lesson quizzes passed
+3. Final course examination passed (when required)
+4. Tailored Practical Final Project automatically assigned and submitted
+5. Project evaluation passed and explicitly `APPROVED` by a Trainer or Administrator (AI pre-review never auto-approves unverified work)
+6. Per-course certificate eligibility rules satisfied (`certificateAutoIssue`, `minQuizScorePct`)
+
+Once met, SmartLMS generates a landscape **PDFKit certificate** with a unique Certificate ID and embedded **ISO/IEC 18004 QR code** verifiable publicly at `/verify/[code]`.
+
+---
+
+## 21. Testing Instructions
+
+Run automated tests, strict TypeScript checks, and production builds from the repository root:
+
+```bash
+# Run backend unit & integration test suite
 npm run test:backend
 
 # Typecheck backend, student-frontend, and management-frontend
 npm run typecheck
 
-# Build all three applications for production
+# Full production build across all 3 services
 npm run build
 ```
 
-- Interactive Swagger / OpenAPI documentation: `http://localhost:4000/api/docs`
-- OpenAPI JSON specification: `http://localhost:4000/api/openapi.json`
-- Full endpoint guide: [API_DOCS.md](API_DOCS.md)
+Verify the unified launcher syntax directly via:
+
+```bash
+node --check start.mjs
+```
 
 ---
 
-## Production Deployment
+## 22. Troubleshooting
 
-1. Provision a managed PostgreSQL database and set production `DATABASE_URL`, strong `JWT_SECRET`, `NODE_ENV=production`, `STUDENT_FRONTEND_URL`, and `MANAGEMENT_FRONTEND_URL` in `backend/.env`.
-2. Set `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_STUDENT_APP_URL`, and `NEXT_PUBLIC_MANAGEMENT_APP_URL` in both frontend build environments to match your public HTTPS domains.
-3. Run schema migration and build:
-   ```bash
-   cd backend && npx prisma generate && npx prisma db push && npm run build
-   cd ../student-frontend && npm run build
-   cd ../management-frontend && npm run build
-   ```
-4. Serve each service behind a reverse proxy (Nginx / Caddy / Cloud Load Balancer):
-   - Backend API: `npm --prefix backend run start`
-   - Student Frontend: `npm --prefix student-frontend run start`
-   - Management Frontend: `npm --prefix management-frontend run start`
+| Issue | Solution |
+|---|---|
+| `P1001: Can't reach database server` | Start PostgreSQL (`sudo service postgresql start`) and confirm `DATABASE_URL` host/port in `backend/.env`. |
+| `P1000: Authentication failed` | Verify PostgreSQL username/password inside `backend/.env`. |
+| `P1012: URL must start with postgresql://` | Replace any placeholder string in `DATABASE_URL` with a real `postgresql://...` URI. |
+| AI chat returns offline fallback notice | Optional: configure `GEMINI_API_KEY` or `OPENAI_API_KEY` in `backend/.env` and restart `npm run dev`. |
+| PHP playground reports runtime unavailable | Install `php-cli` on the host OS or configure an external `CODE_SANDBOX_URL`. |
+| Changes to Prisma schema not reflected | Run `cd backend && npm run prisma:generate && npm run prisma:push && npm run prisma:seed`. |
 
-For additional production hardening guidance, see [DEPLOYMENT.md](DEPLOYMENT.md).
+---
+
+## 23. Contribution Guidelines
+
+1. Fork the repository and create a focused feature branch (`git checkout -b feat/your-feature`).
+2. Keep changes minimal, typed, and aligned with existing module patterns.
+3. Never commit `.env`, `.env.local`, uploaded files, generated PDFs, or private credentials.
+4. Run `npm run test:backend`, `npm run typecheck`, and `npm run build` before opening a pull request.
+5. Describe database schema or API contract updates clearly in your PR summary.
+
+---
+
+## 24. License
+
+This project is released under the **MIT License**. See the repository license policy or contact the platform administrator (**Desalegn Taresa**, `0915350261`) for institutional deployment permissions.

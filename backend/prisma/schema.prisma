@@ -94,6 +94,21 @@ enum QuestionType {
   CODE_CHALLENGE
 }
 
+enum ProjectStatus {
+  ASSIGNED
+  SUBMITTED
+  NEEDS_REVISION
+  APPROVED
+  REJECTED
+}
+
+enum PracticeDifficulty {
+  EASY
+  MEDIUM
+  DIFFICULT
+  ADVANCED
+}
+
 model Role {
   id          String           @id @default(cuid())
   code        RoleType         @unique
@@ -162,6 +177,7 @@ model User {
   assignedTrainers   TrainerAssignment[]  @relation("AssignedByAdmin")
   createdSessions    TrainingSession[]    @relation("CreatedSessions")
   correctedAttendances AttendanceRecord[] @relation("CorrectedAttendances")
+  reviewedProjects   ProjectSubmission[]  @relation("ReviewedProjects")
 
   @@index([roleId])
   @@index([isActive])
@@ -190,6 +206,9 @@ model StudentProfile {
   quizAttempts        QuizAttempt[]
   achievements        StudentAchievement[]
   codeSubmissions     CodeSubmission[]
+  projectAssignments  ProjectAssignment[]
+  projectSubmissions  ProjectSubmission[]
+  practiceQuestionSets PracticeQuestionSet[]
 
   @@index([studentCode])
   @@map("students")
@@ -308,10 +327,13 @@ model Course {
   objectives           Json?
   prerequisites        Json?
   durationHours        Int                   @default(40)
-  passingScorePct      Int                   @default(70)
-  minModulesRequired   Int                   @default(1)
-  certificateAutoIssue Boolean               @default(true)
-  isPublished          Boolean               @default(true)
+  passingScorePct                Int                   @default(70)
+  minQuizScorePct                Int                   @default(70)
+  minModulesRequired             Int                   @default(1)
+  certificateAutoIssue           Boolean               @default(true)
+  requireProjectForCertificate   Boolean               @default(true)
+  requireFinalExamForCertificate Boolean               @default(true)
+  isPublished                    Boolean               @default(true)
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
 
@@ -326,6 +348,9 @@ model Course {
   certificates         Certificate[]
   aiConversations      AIConversation[]
   trainingSessions     TrainingSession[]
+  project              CourseProject?
+  projectAssignments   ProjectAssignment[]
+  practiceQuestionSets PracticeQuestionSet[]
 
   @@index([isPublished])
   @@index([category, difficulty])
@@ -759,6 +784,7 @@ model Lesson {
   orderIndex          Int              @default(1)
   overview            String
   explanationMarkdown String
+  structuredContent   Json?
   starterCodeJson     Json?
   solutionCodeJson    Json?
   challengePrompt     String?
@@ -774,6 +800,7 @@ model Lesson {
   progressRecords     LessonProgress[]
   bookmarks           LessonBookmark[]
   codeSubmissions     CodeSubmission[]
+  practiceQuestionSets PracticeQuestionSet[]
 
   @@unique([moduleId, slug])
   @@index([moduleId, orderIndex])
@@ -789,9 +816,12 @@ model LessonVideo {
   videoUrl     String
   embedUrl     String?
   docsUrl      String?
-  provider     String   @default("YOUTUBE")
-  durationLabel String?
-  isEmbeddable Boolean  @default(true)
+  provider        String   @default("YOUTUBE")
+  source          String   @default("Official Documentation")
+  durationLabel   String?
+  durationSeconds Int?
+  verified        Boolean  @default(true)
+  isEmbeddable    Boolean  @default(true)
   createdAt    DateTime @default(now())
 
   course       Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
@@ -964,4 +994,107 @@ model CodeSubmission {
 
   @@index([studentId, lessonId])
   @@map("code_submissions")
+}
+
+model CourseProject {
+  id                     String   @id @default(cuid())
+  courseId               String   @unique
+  course                 Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title                  String
+  description            String
+  objectives             Json
+  requiredFeatures       Json
+  technicalRequirements  Json
+  stepByStepInstructions Json
+  expectedResult         String
+  evaluationCriteria     Json
+  deadlineDays           Int?
+  submissionInstructions String
+  autoTestConfig         Json?
+  requiresHumanReview    Boolean  @default(true)
+  passingScorePct        Int      @default(70)
+  isPublished            Boolean  @default(true)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  assignments            ProjectAssignment[]
+
+  @@map("course_projects")
+}
+
+model ProjectAssignment {
+  id         String        @id @default(cuid())
+  projectId  String
+  studentId  String
+  courseId   String
+  status     ProjectStatus @default(ASSIGNED)
+  assignedAt DateTime      @default(now())
+  dueAt      DateTime?
+  updatedAt  DateTime      @updatedAt
+
+  project     CourseProject       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  student     StudentProfile      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course      Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  submissions ProjectSubmission[]
+
+  @@unique([projectId, studentId])
+  @@index([studentId, status])
+  @@index([courseId, status])
+  @@map("project_assignments")
+}
+
+model ProjectSubmission {
+  id                  String        @id @default(cuid())
+  assignmentId        String
+  studentId           String
+  repoUrl             String?
+  liveUrl             String?
+  notes               String?
+  codeSnippet         String?
+  codeLanguage        String?
+  attachmentsJson     Json?
+  autoTestResultJson  Json?
+  aiReviewFeedback    String?
+  status              ProjectStatus @default(SUBMITTED)
+  scorePct            Int?
+  trainerFeedback     String?
+  missingRequirements Json?
+  identifiedErrors    Json?
+  improvements        Json?
+  reviewedById        String?
+  reviewedAt          DateTime?
+  attemptNumber       Int           @default(1)
+  submittedAt         DateTime      @default(now())
+
+  assignment          ProjectAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student             StudentProfile    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  reviewedBy          User?             @relation("ReviewedProjects", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([assignmentId, submittedAt])
+  @@index([studentId])
+  @@map("project_submissions")
+}
+
+model PracticeQuestionSet {
+  id            String             @id @default(cuid())
+  studentId     String
+  courseId      String?
+  lessonId      String?
+  weakTopic     String?
+  difficulty    PracticeDifficulty @default(MEDIUM)
+  questionsJson Json
+  attemptsJson  Json?
+  scorePct      Int?
+  earnedPoints  Int?
+  totalPoints   Int?
+  completedAt   DateTime?
+  createdAt     DateTime           @default(now())
+
+  student       StudentProfile     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course        Course?            @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  lesson        Lesson?            @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+
+  @@index([studentId, createdAt])
+  @@index([courseId])
+  @@map("practice_question_sets")
 }

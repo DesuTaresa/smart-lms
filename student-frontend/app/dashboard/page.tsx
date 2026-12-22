@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { BookOpen, Award, Bell, TrendingUp, Bookmark, Trophy, Compass, FileQuestion, ArrowRight } from 'lucide-react';
+import { BookOpen, Award, Bell, TrendingUp, Bookmark, Trophy, Compass, FileQuestion, ArrowRight, FolderGit2, Sparkles, CheckCircle2, Circle } from 'lucide-react';
 import { StudentShell } from '@/components/StudentShell';
 import { useAuth } from '@/components/AuthProvider';
 import { apiRequest } from '@/lib/api';
@@ -40,6 +40,37 @@ interface OverviewResponse {
     title: string;
     difficulty: string;
     durationHours: number;
+  }>;
+  projectAssignments?: Array<{
+    id: string;
+    status: string;
+    course: { id: string; code: string; title: string };
+    project: { id: string; title: string };
+    submissions: Array<{ scorePct?: number | null; status: string }>;
+  }>;
+  practiceSets?: Array<{
+    id: string;
+    weakTopic?: string | null;
+    difficulty: string;
+    scorePct?: number | null;
+  }>;
+  courseReadiness?: Array<{
+    courseId: string;
+    courseCode: string;
+    courseTitle: string;
+    lessonsDone: boolean;
+    lessonsCompleted: number;
+    lessonsTotal: number;
+    lessonQuizzesDone: boolean;
+    lessonQuizzesPassed: number;
+    lessonQuizzesTotal: number;
+    finalExamDone: boolean;
+    projectRequired: boolean;
+    projectAssigned: boolean;
+    projectSubmitted: boolean;
+    projectApproved: boolean;
+    eligibleForCertificate: boolean;
+    missingRequirements: string[];
   }>;
 }
 
@@ -91,6 +122,12 @@ export default function StudentDashboardPage() {
             </Link>
             <Link href="/playground" className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">
               {t.playground}
+            </Link>
+            <Link href="/projects" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700">
+              Final Projects
+            </Link>
+            <Link href="/practice" className="px-4 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700">
+              AI Practice
             </Link>
           </div>
         </div>
@@ -154,6 +191,47 @@ export default function StudentDashboardPage() {
               </div>
             )}
 
+            {/* 6-Condition Certificate Readiness Checklist */}
+            {overview?.courseReadiness && overview.courseReadiness.length > 0 && (
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-bold uppercase text-slate-500">Certificate Readiness Checklist</div>
+                  <Link href="/certificates" className="text-xs font-semibold text-blue-600 hover:underline">Open Certificates</Link>
+                </div>
+                <div className="space-y-2.5">
+                  {overview.courseReadiness.slice(0, 3).map((cr) => (
+                    <div key={cr.courseId} className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold">{cr.courseCode} — {cr.courseTitle}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${cr.eligibleForCertificate ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                          {cr.eligibleForCertificate ? 'Ready / Issued' : 'In Progress'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-3 text-[11px]">
+                        {[
+                          { label: `Lessons (${cr.lessonsCompleted}/${cr.lessonsTotal})`, ok: cr.lessonsDone },
+                          { label: `Quizzes (${cr.lessonQuizzesPassed}/${cr.lessonQuizzesTotal})`, ok: cr.lessonQuizzesDone },
+                          { label: 'Final Exam', ok: cr.finalExamDone },
+                          ...(cr.projectRequired
+                            ? [
+                                { label: 'Project Assigned', ok: cr.projectAssigned },
+                                { label: 'Project Submitted', ok: cr.projectSubmitted },
+                                { label: 'Project Approved', ok: cr.projectApproved }
+                              ]
+                            : [])
+                        ].map((step) => (
+                          <span key={step.label} className={`flex items-center gap-1 ${step.ok ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-slate-500'}`}>
+                            {step.ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Circle className="h-3.5 w-3.5" />}
+                            {step.label}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Recommended Next Courses */}
             {overview?.recommendedCourses && overview.recommendedCourses.length > 0 && (
               <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
@@ -178,6 +256,50 @@ export default function StudentDashboardPage() {
           </div>
 
           <div className="space-y-5">
+            {/* Assigned Final Projects */}
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                  <FolderGit2 className="h-4 w-4 text-indigo-600" /> Final Projects
+                </h3>
+                <Link href="/projects" className="text-[11px] font-semibold text-blue-600 hover:underline">Manage</Link>
+              </div>
+              {overview?.projectAssignments?.length ? (
+                <div className="space-y-2">
+                  {overview.projectAssignments.slice(0, 3).map((pa) => (
+                    <Link key={pa.id} href="/projects" className="block p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 text-xs">
+                      <div className="font-semibold truncate">{pa.project.title}</div>
+                      <div className="text-[11px] text-slate-500">{pa.course.code} · {pa.status.replace('_', ' ')}</div>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500">Complete course lessons, quizzes &amp; final exam to unlock your assigned practical final project.</p>
+              )}
+            </div>
+
+            {/* AI Practice Snapshot */}
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-violet-600" /> AI Practice Sets
+                </h3>
+                <Link href="/practice" className="text-[11px] font-semibold text-violet-600 hover:underline">Open</Link>
+              </div>
+              {overview?.practiceSets?.length ? (
+                <div className="space-y-1.5">
+                  {overview.practiceSets.slice(0, 3).map((ps) => (
+                    <Link key={ps.id} href="/practice" className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-800 text-xs">
+                      <span className="truncate">{ps.weakTopic || ps.difficulty}</span>
+                      <span className="font-bold text-violet-600">{ps.scorePct !== null && ps.scorePct !== undefined ? `${ps.scorePct}%` : ps.difficulty}</span>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500">Generate personalized questions to strengthen weak quiz topics.</p>
+              )}
+            </div>
+
             {/* Achievements */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
               <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">

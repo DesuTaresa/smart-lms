@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { AppError } from '../../lib/errors';
-import { awardAchievementIfEligible, checkAndAutoIssueCertificate } from '../certificates/issueHelper';
+import { awardAchievementIfEligible, checkAndAutoIssueCertificate, getCertificateReadiness } from '../certificates/issueHelper';
 import { authenticate } from '../../middleware/auth.middleware';
 import { requireRoles } from '../../middleware/rbac.middleware';
 import { validateBody } from '../../middleware/validate.middleware';
@@ -221,13 +221,16 @@ quizzesRouter.post(
       if (graded.passed) {
         certificateAutoIssued = await checkAndAutoIssueCertificate(studentId, quiz.courseId);
       }
+      const readiness = await getCertificateReadiness(studentId, quiz.courseId);
 
       res.status(201).json({
         success: true,
         data: {
           attempt,
           ...graded,
-          certificateAutoIssued
+          certificateAutoIssued,
+          projectAutoAssigned: readiness.projectAssigned,
+          readiness
         }
       });
     } catch (err) {

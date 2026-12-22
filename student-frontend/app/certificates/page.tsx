@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Award, Download, Clock, CheckCircle2, XCircle, ShieldAlert } from 'lucide-react';
+import { Award, Download, Clock, CheckCircle2, XCircle, ShieldAlert, Circle, FolderGit2 } from 'lucide-react';
 import { StudentShell } from '@/components/StudentShell';
 import { useAuth } from '@/components/AuthProvider';
 import { apiRawDownload, apiRequest } from '@/lib/api';
@@ -19,6 +19,24 @@ interface CertEnrollment {
   completedModules: number;
   overallProgressPct: number;
   status: 'NOT_ELIGIBLE' | 'ELIGIBLE' | 'PENDING_VERIFICATION' | 'APPROVED' | 'REJECTED' | 'CERTIFICATE_ISSUED';
+  readiness?: {
+    lessonsDone: boolean;
+    lessonsCompleted: number;
+    lessonsTotal: number;
+    lessonQuizzesDone: boolean;
+    lessonQuizzesPassed: number;
+    lessonQuizzesTotal: number;
+    finalExamRequired: boolean;
+    finalExamDone: boolean;
+    projectRequired: boolean;
+    projectAssigned: boolean;
+    projectSubmitted: boolean;
+    projectApproved: boolean;
+    projectStatus: string | null;
+    projectTitle: string | null;
+    eligibleForCertificate: boolean;
+    missingRequirements: string[];
+  };
   request?: {
     id: string;
     rejectionReason?: string | null;
@@ -82,11 +100,10 @@ export default function StudentCertificatesPage() {
   return (
     <StudentShell>
       <div className="space-y-6">
-        <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex items-start gap-3 text-xs text-blue-900">
+        <div className="bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 rounded-2xl p-4 flex items-start gap-3 text-xs text-blue-900 dark:text-blue-200">
           <ShieldAlert className="h-5 w-5 text-blue-600 shrink-0" />
           <div>
-            <strong>Administrator Verification Required:</strong> Completing modules makes you <em>Eligible</em>. Official
-            PDF certificates and QR codes are issued only after an Administrator reviews and approves your verification request.
+            <strong>6-Condition Certificate Eligibility Gate:</strong> Completing lessons and quizzes alone does not qualify you for a certificate. Certificates are generated once mandatory lessons, lesson quizzes, the Final Exam, and your assigned <strong>Practical Final Project</strong> evaluation are all passed/approved.
           </div>
         </div>
 
@@ -107,6 +124,41 @@ export default function StudentCertificatesPage() {
                   </div>
                   {statusBadge(item.status)}
                 </div>
+
+                {item.readiness && (
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
+                    <div className="font-bold text-slate-800 dark:text-slate-200">Certificate Requirements Checklist</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {[
+                        { label: `Mandatory Lessons (${item.readiness.lessonsCompleted}/${item.readiness.lessonsTotal})`, ok: item.readiness.lessonsDone },
+                        { label: `Lesson Quizzes (${item.readiness.lessonQuizzesPassed}/${item.readiness.lessonQuizzesTotal})`, ok: item.readiness.lessonQuizzesDone },
+                        ...(item.readiness.finalExamRequired ? [{ label: 'Final Course Examination', ok: item.readiness.finalExamDone }] : []),
+                        ...(item.readiness.projectRequired
+                          ? [
+                              { label: 'Practical Project Assigned', ok: item.readiness.projectAssigned },
+                              { label: 'Practical Project Submitted', ok: item.readiness.projectSubmitted },
+                              { label: `Project Approved (${item.readiness.projectStatus || 'Pending'})`, ok: item.readiness.projectApproved }
+                            ]
+                          : [])
+                      ].map((req) => (
+                        <div key={req.label} className={`flex items-center gap-1.5 ${req.ok ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-slate-500'}`}>
+                          {req.ok ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> : <Circle className="h-3.5 w-3.5 shrink-0" />}
+                          <span>{req.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                    {!item.readiness.eligibleForCertificate && item.readiness.missingRequirements.length > 0 && (
+                      <div className="pt-1 text-[11px] text-amber-800 dark:text-amber-300">
+                        Remaining: {item.readiness.missingRequirements.join(' · ')}
+                      </div>
+                    )}
+                    {item.readiness.projectRequired && item.readiness.projectAssigned && !item.readiness.projectApproved && (
+                      <Link href="/projects" className="inline-flex items-center gap-1.5 text-blue-600 font-semibold hover:underline pt-1">
+                        <FolderGit2 className="h-3.5 w-3.5" /> Open Assigned Project: {item.readiness.projectTitle || 'Final Project'}
+                      </Link>
+                    )}
+                  </div>
+                )}
 
                 {item.status === 'REJECTED' && item.request?.rejectionReason && (
                   <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2">

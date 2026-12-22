@@ -21,7 +21,9 @@ import {
   Globe,
   GraduationCap,
   Sun,
-  Moon
+  Moon,
+  FolderGit2,
+  Sparkles
 } from 'lucide-react';
 import { useAuth } from './AuthProvider';
 import { LANGUAGE_LABELS, LangCode } from '@/lib/i18n';
@@ -51,6 +53,8 @@ export function StudentShell({ children }: { children: React.ReactNode }) {
     { href: '/courses', label: t.coursesCatalog, icon: BookOpen },
     { href: '/paths', label: t.learningPaths, icon: Compass },
     { href: '/playground', label: t.playground, icon: Code2 },
+    { href: '/projects', label: 'Final Projects', icon: FolderGit2 },
+    { href: '/practice', label: 'AI Practice', icon: Sparkles },
     { href: '/live-classes', label: t.liveClasses, icon: Video },
     { href: '/attendance', label: t.attendance, icon: Camera },
     { href: '/assistant', label: t.assistant, icon: Bot },

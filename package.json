@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "dev": "node start.mjs",
+    "start": "node start.mjs --prod",
     "dev:backend": "npm --prefix backend run dev",
     "dev:student": "npm --prefix student-frontend run dev",
     "dev:management": "npm --prefix management-frontend run dev",

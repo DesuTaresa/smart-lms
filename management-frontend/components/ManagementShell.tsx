@@ -23,7 +23,8 @@ import {
   Video,
   FileQuestion,
   Sun,
-  Moon
+  Moon,
+  FolderGit2
 } from 'lucide-react';
 import { useAuth, ManagementRole, homeRouteForRole } from './AuthProvider';
 import { LANGUAGE_LABELS, LangCode } from '@/lib/i18n';
@@ -68,6 +69,7 @@ export function ManagementShell({
     { href: '/trainer/live-classes', label: t.trainerLiveClasses, icon: Video },
     { href: '/trainer/modules', label: t.trainerModules, icon: FileCode2 },
     { href: '/admin/curriculum', label: 'Lessons, Videos & Quizzes', icon: FileQuestion },
+    { href: '/admin/projects', label: 'Project Reviews', icon: FolderGit2 },
     { href: '/trainer/attendance', label: t.trainerAttendance, icon: QrCode },
     { href: '/trainer/students', label: t.trainerStudents, icon: Users },
     { href: '/trainer/profile', label: t.trainerProfile, icon: Wrench }
@@ -78,6 +80,7 @@ export function ManagementShell({
     { href: '/admin/users', label: t.adminUsers, icon: Users, permission: 'MANAGE_STUDENTS' },
     { href: '/admin/courses', label: t.adminCourses, icon: BookOpen, permission: 'MANAGE_COURSES' },
     { href: '/admin/curriculum', label: 'Lessons, Videos & Quizzes', icon: FileQuestion, permission: 'MANAGE_COURSES' },
+    { href: '/admin/projects', label: 'Project Reviews', icon: FolderGit2 },
     { href: '/admin/attendance', label: t.adminAttendance, icon: QrCode, permission: 'MANAGE_ATTENDANCE' },
     { href: '/admin/certificates', label: t.adminCertificates, icon: Award, permission: 'REVIEW_CERTIFICATES' },
     { href: '/admin/qr-codes', label: t.adminQrCodes, icon: QrCode, permission: 'GENERATE_QR' },

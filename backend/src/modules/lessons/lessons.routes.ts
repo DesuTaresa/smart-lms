@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { AppError } from '../../lib/errors';
-import { awardAchievementIfEligible, checkAndAutoIssueCertificate } from '../certificates/issueHelper';
+import { awardAchievementIfEligible, checkAndAutoIssueCertificate, getCertificateReadiness } from '../certificates/issueHelper';
 import { authenticate } from '../../middleware/auth.middleware';
 import { requireRoles } from '../../middleware/rbac.middleware';
 import { validateBody } from '../../middleware/validate.middleware';
@@ -29,7 +29,9 @@ const videoSchema = z.object({
   videoUrl: z.string().trim().url(),
   embedUrl: z.string().trim().url().optional().or(z.literal('')),
   docsUrl: z.string().trim().url().optional().or(z.literal('')),
-  durationLabel: z.string().trim().max(30).optional(),
+  source: z.string().trim().max(120).optional(),
+  durationLabel: z.string().trim().max(50).optional(),
+  verified: z.boolean().default(true),
   isEmbeddable: z.boolean().default(true)
 });
 
@@ -99,7 +101,8 @@ lessonsRouter.get('/course/:courseId', async (req: Request, res: Response, next:
         assignments: {
           where: { status: 'ACTIVE' },
           include: { trainer: { include: { user: { select: { fullName: true, email: true } } } } }
-        }
+        },
+        project: true
       }
     });
     if (!course) return next(new AppError('Course not found.', 404, 'NOT_FOUND'));
@@ -109,6 +112,7 @@ lessonsRouter.get('/course/:courseId', async (req: Request, res: Response, next:
     let bookmarkSet = new Set<string>();
     let lastLessonId: string | null = null;
     let certificate = null;
+    let readiness = null;
 
     if (req.user!.role === 'STUDENT' && req.user!.studentProfileId) {
       const studentId = req.user!.studentProfileId;
@@ -118,13 +122,15 @@ lessonsRouter.get('/course/:courseId', async (req: Request, res: Response, next:
       });
       certificate = enrollment?.certificateRequest?.certificate || null;
 
-      const [prog, bms] = await Promise.all([
+      const [prog, bms, ready] = await Promise.all([
         prisma.lessonProgress.findMany({ where: { studentId, courseId: course.id }, orderBy: { lastAccessedAt: 'desc' } }),
-        prisma.lessonBookmark.findMany({ where: { studentId } })
+        prisma.lessonBookmark.findMany({ where: { studentId } }),
+        getCertificateReadiness(studentId, course.id)
       ]);
       if (prog.length > 0) lastLessonId = prog[0].lessonId;
       for (const p of prog) progressMap[p.lessonId] = { completed: p.completed, lastAccessedAt: p.lastAccessedAt };
       bookmarkSet = new Set(bms.map((b) => b.lessonId));
+      readiness = ready;
     }
 
     res.json({
@@ -133,6 +139,7 @@ lessonsRouter.get('/course/:courseId', async (req: Request, res: Response, next:
         course,
         enrollment,
         certificate,
+        readiness,
         lastAccessedLessonId: lastLessonId,
         progressMap,
         bookmarkedIds: Array.from(bookmarkSet)
@@ -250,6 +257,7 @@ lessonsRouter.post('/:lessonId/complete', requireRoles('STUDENT'), async (req: R
 
     await awardAchievementIfEligible(studentId, 'FIRST_LESSON');
     const certificateAutoIssued = await checkAndAutoIssueCertificate(studentId, courseId);
+    const readiness = await getCertificateReadiness(studentId, courseId);
 
     res.json({
       success: true,
@@ -258,7 +266,9 @@ lessonsRouter.post('/:lessonId/complete', requireRoles('STUDENT'), async (req: R
         overallProgressPct: pct,
         completedLessons,
         totalLessons,
-        certificateAutoIssued
+        certificateAutoIssued,
+        projectAutoAssigned: readiness.projectAssigned,
+        readiness
       }
     });
   } catch (err) {
@@ -358,12 +368,77 @@ lessonsRouter.post(
           videoUrl: req.body.videoUrl,
           embedUrl: req.body.embedUrl || null,
           docsUrl: req.body.docsUrl || null,
+          source: req.body.source || 'Verified External Source',
           durationLabel: req.body.durationLabel || null,
+          verified: req.body.verified ?? true,
           isEmbeddable: req.body.isEmbeddable
         }
       });
 
       res.status(201).json({ success: true, data: video });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Admin / Assigned Trainer: Update or Replace an Educational Video
+lessonsRouter.put(
+  '/videos/:videoId',
+  requireRoles('TRAINER', 'ADMIN', 'SUPER_ADMIN'),
+  validateBody(videoSchema.partial()),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const existing = await prisma.lessonVideo.findUnique({ where: { id: req.params.videoId } });
+      if (!existing) return next(new AppError('Video not found.', 404, 'NOT_FOUND'));
+
+      if (req.user!.role === 'TRAINER') {
+        const assigned = await prisma.trainerAssignment.findFirst({
+          where: { courseId: existing.courseId, trainerId: req.user!.trainerProfileId, status: 'ACTIVE' }
+        });
+        if (!assigned) return next(new AppError('Not assigned to this course.', 403, 'NOT_ASSIGNED'));
+      }
+
+      const updated = await prisma.lessonVideo.update({
+        where: { id: existing.id },
+        data: {
+          ...(req.body.title !== undefined ? { title: req.body.title } : {}),
+          ...(req.body.description !== undefined ? { description: req.body.description } : {}),
+          ...(req.body.videoUrl !== undefined ? { videoUrl: req.body.videoUrl } : {}),
+          ...(req.body.embedUrl !== undefined ? { embedUrl: req.body.embedUrl || null } : {}),
+          ...(req.body.docsUrl !== undefined ? { docsUrl: req.body.docsUrl || null } : {}),
+          ...(req.body.source !== undefined ? { source: req.body.source } : {}),
+          ...(req.body.durationLabel !== undefined ? { durationLabel: req.body.durationLabel } : {}),
+          ...(req.body.verified !== undefined ? { verified: req.body.verified } : {}),
+          ...(req.body.isEmbeddable !== undefined ? { isEmbeddable: req.body.isEmbeddable } : {})
+        }
+      });
+
+      res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Admin / Assigned Trainer: Delete an Educational Video
+lessonsRouter.delete(
+  '/videos/:videoId',
+  requireRoles('TRAINER', 'ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const existing = await prisma.lessonVideo.findUnique({ where: { id: req.params.videoId } });
+      if (!existing) return next(new AppError('Video not found.', 404, 'NOT_FOUND'));
+
+      if (req.user!.role === 'TRAINER') {
+        const assigned = await prisma.trainerAssignment.findFirst({
+          where: { courseId: existing.courseId, trainerId: req.user!.trainerProfileId, status: 'ACTIVE' }
+        });
+        if (!assigned) return next(new AppError('Not assigned to this course.', 403, 'NOT_ASSIGNED'));
+      }
+
+      await prisma.lessonVideo.delete({ where: { id: existing.id } });
+      res.json({ success: true, data: { deletedId: existing.id } });
     } catch (err) {
       next(err);
     }
